@@ -3,6 +3,8 @@ package app.arquidraw.backend.mcp;
 import app.arquidraw.backend.model.DiagramConnection;
 import app.arquidraw.backend.model.DiagramData;
 import app.arquidraw.backend.model.DiagramNode;
+import app.arquidraw.backend.model.NodeLinks;
+import app.arquidraw.backend.model.NodeMetadata;
 import app.arquidraw.backend.model.NodePreset;
 import app.arquidraw.backend.model.NodePresets;
 import app.arquidraw.backend.model.Point;
@@ -16,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -48,7 +51,8 @@ public class DiagramMcpTools {
     /** Campos que puede proyectar list_nodes. */
     private static final List<String> NODE_FIELDS = List.of("id", "x", "y", "width", "height",
             "label", "sublabel", "technology", "summary", "docUrl", "doc", "shape", "fill",
-            "stroke", "textColor", "icon", "ports", "childLevelId", "portal");
+            "stroke", "textColor", "icon", "ports", "childLevelId", "portal", "status", "priority",
+            "owner", "tags", "links");
 
     private final RoomManager rooms;
     private final ObjectMapper mapper;
@@ -117,12 +121,12 @@ public class DiagramMcpTools {
         return meta;
     }
 
-    @McpTool(name = "list_nodes", annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Lista los componentes de un nivel (raiz por defecto). Por defecto omite las fichas Markdown; usa includeDocs=true o fields=[\"doc\"] para incluirlas. fields proyecta solo esos campos y filter acepta labelContains y stroke (status/priority/tag llegan en la fase 6).")
+    @McpTool(name = "list_nodes", annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Lista los componentes de un nivel (raiz por defecto). Por defecto omite las fichas Markdown; usa includeDocs=true o fields=[\"doc\"] para incluirlas. fields proyecta solo esos campos y filter acepta labelContains, stroke, status, priority y tag.")
     public List<Map<String, Object>> listNodes(
             @McpToolParam(description = "Ruta de ids hasta el nivel (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Campos exactos a devolver, p. ej. [\"id\",\"label\",\"stroke\"]", required = false) List<String> fields,
             @McpToolParam(description = "Incluir el Markdown interno (por defecto false)", required = false) Boolean includeDocs,
-            @McpToolParam(description = "Filtro: { labelContains?, stroke? }", required = false) Map<String, Object> filter,
+            @McpToolParam(description = "Filtro: { labelContains?, stroke?, status?, priority?, tag? }", required = false) Map<String, Object> filter,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("path", "fields", "includeDocs", "filter"));
         validateNodeFields(fields);
@@ -584,16 +588,22 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Lados conectables: top, right, bottom, left", required = false) List<String> ports,
             @McpToolParam(description = "URL externa de documentacion (http/https); vacio para quitarla", required = false) String docUrl,
             @McpToolParam(description = "Markdown interno de documentacion (maximo 100 KB)", required = false) String doc,
+            @McpToolParam(description = "Estado: planned, in_progress, test, staging, production o deprecated", required = false) String status,
+            @McpToolParam(description = "Prioridad (1 = MVP, 2 = importante, 3 = deseable...)", required = false) Integer priority,
+            @McpToolParam(description = "Responsable del componente", required = false) String owner,
+            @McpToolParam(description = "Etiquetas libres para agrupar y filtrar", required = false) List<String> tags,
+            @McpToolParam(description = "Enlaces externos: { repo?, service?, docs?, dashboard? }", required = false) Map<String, String> links,
             @McpToolParam(description = "Ruta de ids hasta el nivel donde se agrega (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("label", "sublabel", "technology", "summary", "preset",
                 "x", "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor",
-                "ports", "docUrl", "doc", "path", "verbose"));
+                "ports", "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path",
+                "verbose"));
         DiagramNode node = guarded(expectedRevision, () -> svc().addNode(ORIGIN, path, label, sublabel,
                 technology, summary, preset, x, y, width, height, shape, icon, fill, stroke, textColor,
-                ports, docUrl, doc));
+                ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links)));
         return mutationResult(node.id(), null, null, verbose);
     }
 
@@ -616,16 +626,21 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Nuevos lados conectables", required = false) List<String> ports,
             @McpToolParam(description = "Nueva URL externa (http/https); vacio para quitarla", required = false) String docUrl,
             @McpToolParam(description = "Nuevo Markdown interno; vacio para borrarlo", required = false) String doc,
+            @McpToolParam(description = "Estado: planned, in_progress, test, staging, production o deprecated; vacio para quitarlo", required = false) String status,
+            @McpToolParam(description = "Prioridad (1 = MVP...); 0 para quitarla", required = false) Integer priority,
+            @McpToolParam(description = "Responsable; vacio para quitarlo", required = false) String owner,
+            @McpToolParam(description = "Etiquetas; lista vacia para quitarlas", required = false) List<String> tags,
+            @McpToolParam(description = "Enlaces externos: { repo?, service?, docs?, dashboard? }; objeto vacio para quitarlos", required = false) Map<String, String> links,
             @McpToolParam(description = "Ruta de ids hasta el nivel que contiene el nodo (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("id", "label", "sublabel", "technology", "summary", "x",
                 "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor", "ports",
-                "docUrl", "doc", "path", "verbose"));
+                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path", "verbose"));
         DiagramNode node = guarded(expectedRevision, () -> svc().updateNode(ORIGIN, path, id, label,
                 sublabel, technology, summary, x, y, width, height, shape, icon, fill, stroke,
-                textColor, ports, docUrl, doc));
+                textColor, ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links)));
         return mutationResult(node.id(), null, null, verbose);
     }
 
@@ -698,16 +713,21 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Nuevos lados conectables", required = false) List<String> ports,
             @McpToolParam(description = "Nueva URL externa (http/https); vacio para quitarla", required = false) String docUrl,
             @McpToolParam(description = "Nuevo Markdown interno; vacio para borrarlo", required = false) String doc,
+            @McpToolParam(description = "Estado: planned, in_progress, test, staging, production o deprecated; vacio para quitarlo", required = false) String status,
+            @McpToolParam(description = "Prioridad (1 = MVP...); 0 para quitarla", required = false) Integer priority,
+            @McpToolParam(description = "Responsable; vacio para quitarlo", required = false) String owner,
+            @McpToolParam(description = "Etiquetas; lista vacia para quitarlas", required = false) List<String> tags,
+            @McpToolParam(description = "Enlaces externos: { repo?, service?, docs?, dashboard? }; objeto vacio para quitarlos", required = false) Map<String, String> links,
             @McpToolParam(description = "Ruta de ids hasta el nivel que contiene los nodos (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("ids", "label", "sublabel", "technology", "summary", "x",
                 "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor", "ports",
-                "docUrl", "doc", "path", "verbose"));
+                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path", "verbose"));
         guardedRun(expectedRevision, () -> svc().updateNodes(ORIGIN, path, ids, label, sublabel,
                 technology, summary, x, y, width, height, shape, icon, fill, stroke, textColor,
-                ports, docUrl, doc));
+                ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links)));
         return mutationResult(null, ids, null, verbose);
     }
 
@@ -1137,8 +1157,19 @@ public class DiagramMcpTools {
             case "ports" -> out.put("ports", node.ports());
             case "childLevelId" -> out.put("childLevelId", node.childLevelId());
             case "portal" -> out.put("portal", node.portal());
+            case "status" -> out.put("status", node.status());
+            case "priority" -> out.put("priority", node.priority());
+            case "owner" -> out.put("owner", node.owner());
+            case "tags" -> out.put("tags", node.tags());
+            case "links" -> out.put("links", node.links());
             default -> throw new IllegalArgumentException("Campo de nodo desconocido: " + field);
         }
+    }
+
+    /** Construye los metadatos de arquitectura que llegan por MCP. */
+    private static NodeMetadata nodeMetadata(String status, Integer priority, String owner,
+            List<String> tags, Map<String, String> links) {
+        return NodeMetadata.of(status, priority, owner, tags, NodeLinks.fromMap(links));
     }
 
     /** Valida el filtro antes de recorrer nodos (aunque el nivel este vacio). */
@@ -1146,26 +1177,38 @@ public class DiagramMcpTools {
         if (filter == null) {
             return;
         }
-        for (String key : filter.keySet()) {
-            switch (key) {
+        for (Map.Entry<String, Object> entry : filter.entrySet()) {
+            switch (entry.getKey()) {
                 case "labelContains", "stroke" -> {
-                    // Filtros disponibles en la fase 2.
+                    // Filtros de texto y color.
                 }
-                case "status", "priority", "tag" -> throw new IllegalArgumentException(
-                        "El filtro '" + key + "' estara disponible en la fase 6.");
+                case "status" -> {
+                    String value = filterText(entry.getValue(), "status");
+                    if (!DiagramNode.STATUSES.contains(value.toLowerCase(Locale.ROOT))) {
+                        throw new IllegalArgumentException("status invalido: " + value
+                                + ". Valores: " + String.join(", ", DiagramNode.STATUS_VALUES));
+                    }
+                }
+                case "priority" -> filterPriority(entry.getValue());
+                case "tag" -> {
+                    if (filterText(entry.getValue(), "tag").isBlank()) {
+                        throw new IllegalArgumentException("El filtro 'tag' no puede estar vacio.");
+                    }
+                }
                 default -> throw new IllegalArgumentException("Filtro desconocido: "
-                        + key + ". Usa labelContains o stroke.");
+                        + entry.getKey() + ". Usa labelContains, stroke, status, priority o tag.");
             }
         }
     }
 
-    /** Filtro de list_nodes. status/priority/tag se incorporan en la fase 6. */
+    /** Filtro de list_nodes: texto, color, estado, prioridad exacta o etiqueta. */
     private static boolean matchesFilter(DiagramNode node, Map<String, Object> filter) {
         for (Map.Entry<String, Object> entry : filter.entrySet()) {
             String value = entry.getValue() == null ? "" : String.valueOf(entry.getValue());
             switch (entry.getKey()) {
                 case "labelContains" -> {
-                    if (!node.label().toLowerCase().contains(value.toLowerCase())) {
+                    if (!node.label().toLowerCase(Locale.ROOT)
+                            .contains(value.toLowerCase(Locale.ROOT))) {
                         return false;
                     }
                 }
@@ -1174,13 +1217,55 @@ public class DiagramMcpTools {
                         return false;
                     }
                 }
-                case "status", "priority", "tag" -> throw new IllegalArgumentException(
-                        "El filtro '" + entry.getKey() + "' estara disponible en la fase 6.");
+                case "status" -> {
+                    if (!node.status().equalsIgnoreCase(value.trim())) {
+                        return false;
+                    }
+                }
+                case "priority" -> {
+                    int wanted = filterPriority(entry.getValue());
+                    if (node.priority() == null || node.priority() != wanted) {
+                        return false;
+                    }
+                }
+                case "tag" -> {
+                    String wanted = value.trim();
+                    if (node.tags().stream().noneMatch(tag -> tag.equalsIgnoreCase(wanted))) {
+                        return false;
+                    }
+                }
                 default -> throw new IllegalArgumentException("Filtro desconocido: "
-                        + entry.getKey() + ". Usa labelContains o stroke.");
+                        + entry.getKey() + ". Usa labelContains, stroke, status, priority o tag.");
             }
         }
         return true;
+    }
+
+    private static String filterText(Object value, String key) {
+        if (value == null) {
+            throw new IllegalArgumentException("El filtro '" + key + "' necesita un valor.");
+        }
+        return String.valueOf(value).trim();
+    }
+
+    private static int filterPriority(Object value) {
+        Integer priority = null;
+        if (value instanceof Number number) {
+            double raw = number.doubleValue();
+            if (raw == Math.rint(raw) && raw > 0 && raw <= Integer.MAX_VALUE) {
+                priority = (int) raw;
+            }
+        } else if (value != null) {
+            try {
+                priority = Integer.valueOf(String.valueOf(value).trim());
+            } catch (NumberFormatException ignored) {
+                // Se informa abajo con un mensaje uniforme.
+            }
+        }
+        if (priority == null || priority < 1) {
+            throw new IllegalArgumentException("El filtro 'priority' debe ser un entero mayor que 0.");
+        }
+        return priority;
     }
 
     /** Falla si el cliente envio un argumento que la tool no conoce. */

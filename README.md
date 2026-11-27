@@ -87,8 +87,8 @@ portales de entrada/salida a partir de las conexiones del nodo padre.
 **Fase 2 (respuestas livianas).** Las mutaciones devuelven por defecto
 `{ ok, id(s), revision, counts: { nodes, connections, levels }, warnings }`; con `verbose: true`
 añaden el `diagram` completo. `counts` suma también los niveles internos. `list_nodes` acepta
-`path`, `fields`, `includeDocs` (por defecto `false`) y `filter` (`labelContains`, `stroke`; los
-filtros de metadatos llegan en la fase 6). `export_diagram` acepta `format` (`adraw`/`json`),
+`path`, `fields`, `includeDocs` (por defecto `false`) y `filter` (`labelContains`, `stroke`,
+`status`, `priority`, `tag`). `export_diagram` acepta `format` (`adraw`/`json`),
 `includeDocs` (por defecto `true`) y `level` para exportar un solo nivel sin fichas.
 
 **Fase 3 (consistencia y concurrencia).** Todas las mutaciones aceptan `expectedRevision`; si el
@@ -131,6 +131,14 @@ operaciones, operaciones destructivas o borrados masivos). Todo vive **en memori
 pierde al reiniciar el backend: historial de 50 estados, 20 snapshots manuales y 10 automáticos.
 La primera carga que llena un diagrama vacío no se puede deshacer a la sala vacía.
 `snapshot`/`restore`/`undo` no se aceptan dentro de `batch`.
+
+**Fase 6 (metadatos de arquitectura).** Cada nodo admite `status` (`planned`, `in_progress`,
+`test`, `staging`, `production`, `deprecated`), `priority` (entero), `owner`, `tags` y `links`
+(`{ repo?, service?, docs?, dashboard? }`). `add_node` y `update_node(s)` los aceptan, `list_nodes`
+los proyecta con `fields` y filtra por `status`, `priority` y `tag`, y `batch` también los admite.
+Los campos son opcionales, así que los diagramas antiguos siguen cargando. En el editor hay una
+sección **Arquitectura** en el inspector, distintivo/borde por estado, leyenda automática y panel
+de filtros. Tests: `DiagramMcpToolsPhase6Test` (5 casos).
 
 Cada nodo puede llevar documentación híbrida: `docUrl` (enlace externo http/https) y `doc`
 (Markdown interno, máximo 100 KB). El agente la gestiona con `get_node_doc`, `set_node_doc`,

@@ -1,10 +1,15 @@
 package app.arquidraw.backend.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Un componente del diagrama. Espejo de DiagramNode en arquidraw.schema.json.
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record DiagramNode(
         String id,
         double x,
@@ -24,13 +29,21 @@ public record DiagramNode(
         String icon,
         List<String> ports,
         String childLevelId,
-        DiagramPortal portal) {
+        DiagramPortal portal,
+        String status,
+        Integer priority,
+        String owner,
+        List<String> tags,
+        NodeLinks links) {
 
     public static final String DEFAULT_SHAPE = "rounded";
     public static final String DEFAULT_FILL = "#ffffff";
     public static final String DEFAULT_STROKE = "#8a93a6";
     public static final String DEFAULT_TEXT = "#1f2430";
     public static final String DEFAULT_PORTS = "left";
+    public static final List<String> STATUS_VALUES = List.of("planned", "in_progress", "test",
+            "staging", "production", "deprecated");
+    public static final Set<String> STATUSES = Set.copyOf(STATUS_VALUES);
 
     public DiagramNode {
         label = label == null ? "" : label;
@@ -46,6 +59,24 @@ public record DiagramNode(
         icon = icon == null ? "" : icon;
         ports = ports == null ? List.of() : List.copyOf(ports);
         childLevelId = childLevelId == null ? "" : childLevelId;
+        status = normalizeStatus(status);
+        priority = priority == null || priority <= 0 ? null : priority;
+        owner = owner == null ? "" : owner.trim();
+        tags = normalizeTags(tags);
+        links = links == null ? NodeLinks.empty() : links;
+    }
+
+    /**
+     * Constructor sin metadatos de arquitectura (compatibilidad con llamadas
+     * antiguas que solo pasaban los 19 campos originales).
+     */
+    public DiagramNode(String id, double x, double y, double width, double height, String label,
+            String sublabel, String technology, String summary, String docUrl, String doc,
+            String shape, String fill, String stroke, String textColor, String icon,
+            List<String> ports, String childLevelId, DiagramPortal portal) {
+        this(id, x, y, width, height, label, sublabel, technology, summary, docUrl, doc, shape, fill,
+                stroke, textColor, icon, ports, childLevelId, portal, "", null, "", List.of(),
+                NodeLinks.empty());
     }
 
     /**
@@ -89,41 +120,92 @@ public record DiagramNode(
 
     public DiagramNode movedTo(double nx, double ny) {
         return new DiagramNode(id, nx, ny, width, height, label, sublabel, technology, summary, docUrl,
-                doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal);
+                doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
+                owner, tags, links);
     }
 
     public DiagramNode resizedTo(double nw, double nh) {
         return new DiagramNode(id, x, y, nw, nh, label, sublabel, technology, summary, docUrl, doc, shape,
-                fill, stroke, textColor, icon, ports, childLevelId, portal);
+                fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority, owner,
+                tags, links);
     }
 
     public DiagramNode relabeled(String newLabel, String newSublabel) {
         return new DiagramNode(id, x, y, width, height, newLabel, newSublabel, technology, summary, docUrl,
-                doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal);
+                doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
+                owner, tags, links);
     }
 
     public DiagramNode withSummary(String newSummary) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, technology, newSummary, docUrl,
-                doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal);
+                doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
+                owner, tags, links);
     }
 
     public DiagramNode withTechnology(String newTechnology) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, newTechnology, summary, docUrl,
-                doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal);
+                doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
+                owner, tags, links);
     }
 
     public DiagramNode withDocumentation(String newDocUrl, String newDoc) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, technology, summary, newDocUrl,
-                newDoc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal);
+                newDoc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status,
+                priority, owner, tags, links);
     }
 
     public DiagramNode withChildLevel(String levelId) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, technology, summary, docUrl, doc,
-                shape, fill, stroke, textColor, icon, ports, levelId, portal);
+                shape, fill, stroke, textColor, icon, ports, levelId, portal, status, priority, owner,
+                tags, links);
     }
 
     public DiagramNode withPortal(DiagramPortal newPortal) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, technology, summary, docUrl, doc,
-                shape, fill, stroke, textColor, icon, ports, childLevelId, newPortal);
+                shape, fill, stroke, textColor, icon, ports, childLevelId, newPortal, status, priority,
+                owner, tags, links);
+    }
+
+    /**
+     * Aplica metadatos: {@code null} conserva el valor actual; una cadena vacia,
+     * una lista vacia o enlaces vacios lo borran.
+     */
+    public DiagramNode withMetadata(String newStatus, Integer newPriority, String newOwner,
+            List<String> newTags, NodeLinks newLinks) {
+        return new DiagramNode(id, x, y, width, height, label, sublabel, technology, summary, docUrl, doc,
+                shape, fill, stroke, textColor, icon, ports, childLevelId, portal,
+                newStatus != null ? newStatus : status,
+                newPriority != null ? newPriority : priority,
+                newOwner != null ? newOwner : owner,
+                newTags != null ? newTags : tags,
+                newLinks != null ? newLinks : links);
+    }
+
+    private static String normalizeStatus(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        if (!STATUSES.contains(normalized)) {
+            throw new IllegalArgumentException("status invalido: " + value + ". Valores: "
+                    + String.join(", ", STATUS_VALUES));
+        }
+        return normalized;
+    }
+
+    private static List<String> normalizeTags(List<String> values) {
+        if (values == null) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                String tag = value.trim();
+                if (!out.contains(tag)) {
+                    out.add(tag);
+                }
+            }
+        }
+        return List.copyOf(out);
     }
 }

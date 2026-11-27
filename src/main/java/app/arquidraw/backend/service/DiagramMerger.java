@@ -96,7 +96,8 @@ public final class DiagramMerger {
                 incoming.label(), incoming.sublabel(), incoming.technology(), incoming.summary(),
                 incoming.docUrl(), incoming.doc(), incoming.shape(), incoming.fill(),
                 incoming.stroke(), incoming.textColor(), incoming.icon(), incoming.ports(),
-                childLevelId, portal);
+                childLevelId, portal, incoming.status(), incoming.priority(), incoming.owner(),
+                incoming.tags(), incoming.links());
     }
 
     /** Un nodo nuevo sin tamano usa el preset por defecto para no quedar en 0x0. */
@@ -110,7 +111,8 @@ public final class DiagramMerger {
                 node.height() > 0 ? node.height() : preset.height(),
                 node.label(), node.sublabel(), node.technology(), node.summary(), node.docUrl(),
                 node.doc(), node.shape(), node.fill(), node.stroke(), node.textColor(),
-                node.icon(), node.ports(), node.childLevelId(), node.portal());
+                node.icon(), node.ports(), node.childLevelId(), node.portal(), node.status(),
+                node.priority(), node.owner(), node.tags(), node.links());
     }
 
     private static List<DiagramConnection> mergeConnections(List<DiagramConnection> current,

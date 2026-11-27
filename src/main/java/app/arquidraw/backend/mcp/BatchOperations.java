@@ -3,6 +3,8 @@ package app.arquidraw.backend.mcp;
 import app.arquidraw.backend.model.DiagramConnection;
 import app.arquidraw.backend.model.DiagramData;
 import app.arquidraw.backend.model.DiagramNode;
+import app.arquidraw.backend.model.NodeLinks;
+import app.arquidraw.backend.model.NodeMetadata;
 import app.arquidraw.backend.model.Point;
 import app.arquidraw.backend.service.DiagramMerger;
 import app.arquidraw.backend.service.DiagramService;
@@ -27,7 +29,7 @@ final class BatchOperations {
 
     private static final Set<String> NODE_PATCH_FIELDS = Set.of("label", "sublabel", "technology",
             "summary", "x", "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor",
-            "ports", "docUrl", "doc", "path");
+            "ports", "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path");
     private static final Set<String> CONNECTION_PATCH_FIELDS = Set.of("label", "routing", "stroke",
             "animation", "arrow", "color", "width", "path");
 
@@ -140,13 +142,13 @@ final class BatchOperations {
     private Outcome addNode(Map<String, Object> args) {
         allow("add_node", args, Set.of("id", "label", "sublabel", "technology", "summary", "preset",
                 "x", "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor", "ports",
-                "docUrl", "doc", "path"));
+                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path"));
         DiagramNode node = target.addNode(ORIGIN, path(args), str(args, "id"), str(args, "label"),
                 str(args, "sublabel"), str(args, "technology"), str(args, "summary"),
                 str(args, "preset"), num(args, "x"), num(args, "y"), num(args, "width"),
                 num(args, "height"), str(args, "shape"), str(args, "icon"), str(args, "fill"),
                 str(args, "stroke"), str(args, "textColor"), strList(args, "ports"),
-                str(args, "docUrl"), str(args, "doc"));
+                str(args, "docUrl"), str(args, "doc"), metadata(args));
         return new Outcome("add_node", node.id(), List.of(node.id()), true);
     }
 
@@ -160,7 +162,7 @@ final class BatchOperations {
                 num(args, "x"), num(args, "y"), num(args, "width"), num(args, "height"),
                 str(args, "shape"), str(args, "icon"), str(args, "fill"), str(args, "stroke"),
                 str(args, "textColor"), strList(args, "ports"), str(args, "docUrl"),
-                str(args, "doc"));
+                str(args, "doc"), metadata(args));
         return new Outcome("update_node", node.id(), List.of(node.id()), false);
     }
 
@@ -174,7 +176,7 @@ final class BatchOperations {
                 num(args, "x"), num(args, "y"), num(args, "width"), num(args, "height"),
                 str(args, "shape"), str(args, "icon"), str(args, "fill"), str(args, "stroke"),
                 str(args, "textColor"), strList(args, "ports"), str(args, "docUrl"),
-                str(args, "doc"));
+                str(args, "doc"), metadata(args));
         List<String> touched = nodes.stream().map(DiagramNode::id).toList();
         return new Outcome("update_nodes", null, touched, false);
     }
@@ -519,6 +521,38 @@ final class BatchOperations {
             }
         }
         throw new IllegalArgumentException("'" + key + "' debe ser true o false.");
+    }
+
+    private static NodeMetadata metadata(Map<String, Object> args) {
+        return new NodeMetadata(str(args, "status"), integer(args, "priority"), str(args, "owner"),
+                strList(args, "tags"), links(args));
+    }
+
+    private static Integer integer(Map<String, Object> args, String key) {
+        Double value = num(args, key);
+        if (value == null) {
+            return null;
+        }
+        if (value != Math.rint(value) || value > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("'" + key + "' debe ser un entero.");
+        }
+        return value.intValue();
+    }
+
+    private static NodeLinks links(Map<String, Object> args) {
+        Object value = args.get("links");
+        if (value == null) {
+            return null;
+        }
+        if (!(value instanceof Map<?, ?> raw)) {
+            throw new IllegalArgumentException("'links' debe ser un objeto.");
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : raw.entrySet()) {
+            Object item = entry.getValue();
+            out.put(String.valueOf(entry.getKey()), item == null ? null : String.valueOf(item));
+        }
+        return NodeLinks.fromMap(out);
     }
 
     private static List<String> strList(Map<String, Object> args, String key) {

@@ -58,8 +58,10 @@ class DiagramMcpToolsPhase2Test {
                 Map.of("stroke", "#888888"), null);
         assertThat(byStroke).extracting(m -> m.get("id")).containsExactly("n_auth");
 
-        assertThatThrownBy(() -> tools.listNodes(null, null, false, Map.of("status", "test"), null))
-                .hasMessageContaining("fase 6");
+        assertThat(tools.listNodes(null, null, false, Map.of("status", "test"), null)).isEmpty();
+        assertThatThrownBy(() -> tools.listNodes(null, null, false,
+                Map.of("status", "inventado"), null))
+                .hasMessageContaining("status invalido");
         assertThatThrownBy(() -> tools.listNodes(null, List.of("inventado"), false, null, null))
                 .hasMessageContaining("Campos desconocidos");
     }

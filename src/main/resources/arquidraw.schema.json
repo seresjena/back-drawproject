@@ -88,6 +88,16 @@
         "sublabel": { "type": "string", "description": "Subnombre / descripcion secundaria. Puede ser vacio." },
         "technology": { "type": "string", "description": "Tecnologia principal del componente (p. ej. Node.js, PostgreSQL, Kafka). Puede ser vacio." },
         "summary": { "type": "string", "description": "Resumen de que hace el componente (descripcion del servicio). Puede ser vacio." },
+        "status": { "$ref": "#/$defs/NodeStatus" },
+        "priority": { "type": "integer", "minimum": 1, "description": "Prioridad de negocio: 1 = MVP, 2 = importante, 3 = deseable, etc. Ausente si no tiene." },
+        "owner": { "type": "string", "description": "Responsable del componente. Puede ser vacio." },
+        "tags": {
+          "type": "array",
+          "description": "Etiquetas libres para agrupar y filtrar componentes.",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "links": { "$ref": "#/$defs/NodeLinks" },
         "docUrl": { "type": "string", "description": "URL externa de documentacion (http o https), por ejemplo api-gateway.md en un repositorio. Puede ser vacia." },
         "doc": { "type": "string", "maxLength": 100000, "description": "Documentacion completa en Markdown (titulos, tablas, codigo y diagramas Mermaid). Puede ser vacia." },
         "shape": { "$ref": "#/$defs/NodeShape" },
@@ -112,6 +122,25 @@
         "portal": {
           "$ref": "#/$defs/DiagramPortal"
         }
+      }
+    },
+
+    "NodeStatus": {
+      "title": "NodeStatus",
+      "enum": ["planned", "in_progress", "test", "staging", "production", "deprecated", ""],
+      "description": "Estado del componente en el ciclo de vida. Vacio si no tiene estado."
+    },
+
+    "NodeLinks": {
+      "title": "NodeLinks",
+      "type": "object",
+      "description": "Enlaces externos del componente. Todos son opcionales.",
+      "additionalProperties": false,
+      "properties": {
+        "repo": { "type": "string", "description": "Repositorio de codigo." },
+        "service": { "type": "string", "description": "Servicio desplegado." },
+        "docs": { "type": "string", "description": "Documentacion externa." },
+        "dashboard": { "type": "string", "description": "Panel de observabilidad o metricas." }
       }
     },
 

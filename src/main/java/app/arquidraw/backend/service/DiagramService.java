@@ -4,6 +4,8 @@ import app.arquidraw.backend.model.DiagramConnection;
 import app.arquidraw.backend.model.DiagramData;
 import app.arquidraw.backend.model.DiagramNode;
 import app.arquidraw.backend.model.DiagramPortal;
+import app.arquidraw.backend.model.NodeLinks;
+import app.arquidraw.backend.model.NodeMetadata;
 import app.arquidraw.backend.model.NodePreset;
 import app.arquidraw.backend.model.NodePresets;
 import app.arquidraw.backend.model.Point;
@@ -424,7 +426,8 @@ public class DiagramService {
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc) {
         return addNode(origin, path, null, label, sublabel, technology, summary, presetKey, x, y,
-                width, height, shape, icon, fill, stroke, textColor, ports, docUrl, doc);
+                width, height, shape, icon, fill, stroke, textColor, ports, docUrl, doc,
+                NodeMetadata.EMPTY);
     }
 
     /**
@@ -436,7 +439,26 @@ public class DiagramService {
             String sublabel, String technology, String summary, String presetKey, Double x, Double y,
             Double width, Double height, String shape, String icon, String fill, String stroke,
             String textColor, List<String> ports, String docUrl, String doc) {
+        return addNode(origin, path, id, label, sublabel, technology, summary, presetKey, x, y, width,
+                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY);
+    }
 
+    /** Agrega un nodo (id automatico) con metadatos de arquitectura. */
+    public DiagramNode addNode(String origin, List<String> path, String label, String sublabel,
+            String technology, String summary, String presetKey, Double x, Double y, Double width,
+            Double height, String shape, String icon, String fill, String stroke, String textColor,
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
+        return addNode(origin, path, null, label, sublabel, technology, summary, presetKey, x, y,
+                width, height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata);
+    }
+
+    /** Agrega un nodo con id explicito y metadatos de arquitectura. */
+    public DiagramNode addNode(String origin, List<String> path, String id, String label,
+            String sublabel, String technology, String summary, String presetKey, Double x, Double y,
+            Double width, Double height, String shape, String icon, String fill, String stroke,
+            String textColor, List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
+
+        NodeMetadata meta = metadata == null ? NodeMetadata.EMPTY : metadata;
         DiagramData d = repository.load();
         DiagramData target = resolveLevel(d, path);
         NodePreset preset = NodePresets.find(presetKey);
@@ -465,7 +487,12 @@ public class DiagramService {
                 summary == null ? "" : summary,
                 normalizeDocUrl(docUrl),
                 normalizeDoc(doc),
-                sh, fi, st, tc, ic, p, null, null);
+                sh, fi, st, tc, ic, p, null, null,
+                meta.status() == null ? "" : meta.status(),
+                meta.priority(),
+                meta.owner() == null ? "" : meta.owner(),
+                meta.tags() == null ? List.of() : meta.tags(),
+                meta.links() == null ? NodeLinks.empty() : meta.links());
 
         mutate(origin, root -> updateLevelAt(root, path,
                 level -> copy(level).nodes(append(level.nodes(), node)).build()), List.of(nodeId));
@@ -476,9 +503,17 @@ public class DiagramService {
             String sublabel, String technology, String summary, Double x, Double y, Double width,
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc) {
+        return updateNode(origin, path, id, label, sublabel, technology, summary, x, y, width, height,
+                shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY);
+    }
 
+    /** Modifica un nodo y sus metadatos de arquitectura. */
+    public DiagramNode updateNode(String origin, List<String> path, String id, String label,
+            String sublabel, String technology, String summary, Double x, Double y, Double width,
+            Double height, String shape, String icon, String fill, String stroke, String textColor,
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
         return patchNode(origin, path, id, label, sublabel, technology, summary, x, y, width,
-                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc);
+                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata);
     }
 
     /** Aplica el mismo patch a varios nodos a la vez (estilo/serie). */
@@ -486,6 +521,15 @@ public class DiagramService {
             String sublabel, String technology, String summary, Double x, Double y, Double width,
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc) {
+        return updateNodes(origin, path, ids, label, sublabel, technology, summary, x, y, width, height,
+                shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY);
+    }
+
+    /** Aplica el mismo patch (incluidos metadatos) a varios nodos a la vez. */
+    public List<DiagramNode> updateNodes(String origin, List<String> path, List<String> ids, String label,
+            String sublabel, String technology, String summary, Double x, Double y, Double width,
+            Double height, String shape, String icon, String fill, String stroke, String textColor,
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
 
         if (ids == null || ids.isEmpty()) {
             throw new IllegalArgumentException("Indica al menos un id.");
@@ -493,7 +537,7 @@ public class DiagramService {
         List<DiagramNode> result = new ArrayList<>();
         for (String id : ids) {
             result.add(patchNode(origin, path, id, label, sublabel, technology, summary, x, y, width,
-                    height, shape, icon, fill, stroke, textColor, ports, docUrl, doc));
+                    height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata));
         }
         return result;
     }
@@ -775,7 +819,16 @@ public class DiagramService {
             String sublabel, String technology, String summary, Double x, Double y, Double width,
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc) {
+        return patchNode(origin, path, id, label, sublabel, technology, summary, x, y, width, height,
+                shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY);
+    }
 
+    private DiagramNode patchNode(String origin, List<String> path, String id, String label,
+            String sublabel, String technology, String summary, Double x, Double y, Double width,
+            Double height, String shape, String icon, String fill, String stroke, String textColor,
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
+
+        NodeMetadata meta = metadata == null ? NodeMetadata.EMPTY : metadata;
         DiagramData d = repository.load();
         DiagramData level = resolveLevel(d, path);
         DiagramNode existing = level.node(id);
@@ -801,7 +854,12 @@ public class DiagramService {
                 icon != null ? icon : existing.icon(),
                 ports != null ? ports : existing.ports(),
                 existing.childLevelId(),
-                existing.portal());
+                existing.portal(),
+                meta.status() != null ? meta.status() : existing.status(),
+                meta.priority() != null ? meta.priority() : existing.priority(),
+                meta.owner() != null ? meta.owner() : existing.owner(),
+                meta.tags() != null ? meta.tags() : existing.tags(),
+                meta.links() != null ? meta.links() : existing.links());
 
         mutate(origin, root -> updateLevelAt(root, path,
                 lvl -> copy(lvl).nodes(replaceNodeList(lvl.nodes(), updated)).build()), List.of(id));
@@ -831,7 +889,8 @@ public class DiagramService {
                 existing.width(), existing.height(), existing.label(), existing.sublabel(),
                 existing.technology(), existing.summary(), existing.docUrl(), existing.doc(),
                 existing.shape(), existing.fill(), existing.stroke(), existing.textColor(),
-                existing.icon(), existing.ports(), null, existing.portal());
+                existing.icon(), existing.ports(), null, existing.portal(), existing.status(),
+                existing.priority(), existing.owner(), existing.tags(), existing.links());
         Map<String, DiagramData> levels = new HashMap<>(d.levels());
         if (existing.childLevelId() != null && !existing.childLevelId().isBlank()) {
             DiagramData child = d.level(existing.childLevelId());
@@ -857,7 +916,8 @@ public class DiagramService {
             ids.put(n.id(), id);
             DiagramNode copy = new DiagramNode(id, n.x(), n.y(), n.width(), n.height(), n.label(),
                     n.sublabel(), n.technology(), n.summary(), n.docUrl(), n.doc(), n.shape(), n.fill(),
-                    n.stroke(), n.textColor(), n.icon(), n.ports(), null, n.portal());
+                    n.stroke(), n.textColor(), n.icon(), n.ports(), null, n.portal(), n.status(),
+                    n.priority(), n.owner(), n.tags(), n.links());
             if (n.childLevelId() != null && !n.childLevelId().isBlank()) {
                 DiagramData child = level.level(n.childLevelId());
                 if (child != null) {
