@@ -9,17 +9,21 @@ import app.arquidraw.backend.model.NodePreset;
 import app.arquidraw.backend.model.NodePresets;
 import app.arquidraw.backend.model.Point;
 import app.arquidraw.backend.model.Viewport;
+import app.arquidraw.backend.service.DiagramExporter;
+import app.arquidraw.backend.service.DiagramRouter;
 import app.arquidraw.backend.service.DiagramService;
 import app.arquidraw.backend.service.DiagramValidator;
 import app.arquidraw.backend.service.InMemoryDiagramRepository;
 import app.arquidraw.backend.service.RevisionConflictException;
 import app.arquidraw.backend.service.RoomManager;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.function.Supplier;
 import jakarta.servlet.http.HttpServletResponse;
@@ -908,6 +912,91 @@ public class DiagramMcpTools {
         return mutationResult(connection.id(), null, null, verbose);
     }
 
+    // ------------------------------------------------------------------ ayudas de diseno (fase 7)
+
+    @McpTool(name = "suggest_position", annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Sugiere la esquina superior izquierda libre mas cercana a un componente, en el lado indicado (top/right/bottom/left). Busca en la cuadricula hasta no superponerse con otros nodos. No modifica el diagrama.")
+    public Map<String, Object> suggestPosition(
+            @McpToolParam(description = "Id del nodo de referencia", required = true) String near,
+            @McpToolParam(description = "Lado donde colocar: top, right, bottom o left (por defecto right)", required = false) String side,
+            @McpToolParam(description = "Tamano deseado: { width?, height? } (por defecto 160x80)", required = false) Map<String, Object> size,
+            @McpToolParam(description = "Ruta de ids hasta el nivel que contiene el nodo (vacia u omitida = raiz)", required = false) List<String> path,
+            McpSchema.CallToolRequest request) {
+        rejectUnknownFields(request, Set.of("near", "side", "size", "path"));
+        validateSize(size);
+        DiagramData level = svc().level(path);
+        DiagramNode node = level.node(near);
+        if (node == null) {
+            throw new NoSuchElementException("No existe el nodo: " + near);
+        }
+        double width = sizeValue(size, "width", 160);
+        double height = sizeValue(size, "height", 80);
+        String resolvedSide = DiagramRouter.normalizeSide(side);
+        if (resolvedSide == null) {
+            if (side != null && !side.isBlank() && !side.equalsIgnoreCase("auto")) {
+                throw new IllegalArgumentException("Lado invalido: " + side
+                        + ". Usa top, right, bottom o left.");
+            }
+            resolvedSide = "right";
+        }
+        DiagramRouter.Placement placement = DiagramRouter.suggestPosition(node, resolvedSide,
+                width, height, level.nodes(), level.gridSize());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("near", near);
+        out.put("side", resolvedSide);
+        out.put("x", placement.point().x());
+        out.put("y", placement.point().y());
+        out.put("width", width);
+        out.put("height", height);
+        out.put("free", placement.free());
+        out.put("revision", svc().revision());
+        return out;
+    }
+
+    @McpTool(name = "route_connection", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Recalcula el recorrido ortogonal de una conexion evitando los nodos intermedios. Respeta los lados de salida/entrada y guarda como maximo un punto de paso manual cuando hace falta para rodear obstaculos. Devuelve los puntos de la ruta y si cruza algun nodo.")
+    public Map<String, Object> routeConnection(
+            @McpToolParam(description = "Id de la conexion", required = true) String id,
+            @McpToolParam(description = "Ruta de ids hasta el nivel que contiene la conexion (vacia u omitida = raiz)", required = false) List<String> path,
+            @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
+            @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
+            McpSchema.CallToolRequest request) {
+        rejectUnknownFields(request, Set.of("id", "path", "verbose"));
+        DiagramRouter.Route[] holder = new DiagramRouter.Route[1];
+        guarded(expectedRevision, () -> {
+            DiagramData level = svc().level(path);
+            DiagramConnection connection = level.connection(id);
+            if (connection == null) {
+                throw new NoSuchElementException("No existe la conexion: " + id);
+            }
+            DiagramNode from = level.node(connection.from().nodeId());
+            DiagramNode to = level.node(connection.to().nodeId());
+            if (from == null || to == null) {
+                throw new IllegalStateException("La conexion " + id
+                        + " apunta a nodos que ya no existen.");
+            }
+            holder[0] = DiagramRouter.route(from, to, connection.from().side(),
+                    connection.to().side(), level.nodes());
+            svc().updateConnection(ORIGIN, path, id, null, null, null, null, null, null, null,
+                    holder[0].waypoints());
+            return null;
+        });
+        DiagramRouter.Route route = holder[0];
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("id", id);
+        out.put("waypoints", route.waypoints());
+        out.put("points", route.points());
+        out.put("bends", route.bends());
+        out.put("crossesNodes", route.crossesNodes());
+        out.put("revision", svc().revision());
+        out.put("counts", counts(svc().current()));
+        out.put("warnings", List.of());
+        if (Boolean.TRUE.equals(verbose)) {
+            out.put("diagram", svc().current());
+        }
+        return out;
+    }
+
     // ------------------------------------------------------------------ niveles internos
 
     @McpTool(name = "list_levels", annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Lista los niveles internos del diagrama (hasta 3 niveles), con la ruta de ids que hay que pasar a get_level/replace_level.")
@@ -1046,7 +1135,100 @@ public class DiagramMcpTools {
                 data.connections(), levels);
     }
 
+    @McpTool(name = "export_docs", annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Exporta las fichas Markdown de los componentes como archivos <label>.md. Formato md (por defecto) devuelve el mapa de archivos; zip devuelve un ZIP en base64. Con path limita la exportacion a ese nivel y sus subniveles.")
+    public Map<String, Object> exportDocs(
+            @McpToolParam(description = "md | zip (por defecto md)", required = false) String format,
+            @McpToolParam(description = "Ruta de ids hasta el nivel que se exporta (vacia u omitida = raiz)", required = false) List<String> path,
+            McpSchema.CallToolRequest request) {
+        rejectUnknownFields(request, Set.of("format", "path"));
+        String fmt = format == null || format.isBlank() ? "md" : format.trim().toLowerCase();
+        if (!fmt.equals("md") && !fmt.equals("zip")) {
+            throw new IllegalArgumentException("Formato invalido: " + format + ". Usa md o zip.");
+        }
+        DiagramData data = path == null || path.isEmpty() ? svc().current() : svc().level(path);
+        Map<String, String> files = DiagramExporter.docs(data);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("format", fmt);
+        out.put("count", files.size());
+        out.put("revision", svc().revision());
+        if (fmt.equals("zip")) {
+            out.put("filename", DiagramExporter.safeName(data.name()) + ".docs.zip");
+            out.put("encoding", "base64");
+            out.put("data", DiagramExporter.zipBase64(files));
+        } else {
+            out.put("files", files);
+        }
+        return out;
+    }
+
+    @McpTool(name = "export_image", annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Exporta el diagrama como imagen SVG o PNG (en base64). theme light (por defecto) o dark. Con path exporta solo ese nivel.")
+    public Map<String, Object> exportImage(
+            @McpToolParam(description = "svg | png (por defecto svg)", required = false) String format,
+            @McpToolParam(description = "Ruta de ids hasta el nivel que se exporta (vacia u omitida = raiz)", required = false) List<String> path,
+            @McpToolParam(description = "light | dark (por defecto light)", required = false) String theme,
+            McpSchema.CallToolRequest request) {
+        rejectUnknownFields(request, Set.of("format", "path", "theme"));
+        String fmt = format == null || format.isBlank() ? "svg" : format.trim().toLowerCase();
+        if (!fmt.equals("svg") && !fmt.equals("png")) {
+            throw new IllegalArgumentException("Formato invalido: " + format + ". Usa svg o png.");
+        }
+        String th = theme == null || theme.isBlank() ? "light" : theme.trim().toLowerCase();
+        if (!th.equals("light") && !th.equals("dark")) {
+            throw new IllegalArgumentException("Tema invalido: " + theme + ". Usa light o dark.");
+        }
+        DiagramData data = path == null || path.isEmpty() ? svc().current() : svc().level(path);
+        DiagramExporter.Image image = DiagramExporter.image(data, fmt, th);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("format", fmt);
+        out.put("theme", th);
+        out.put("mime", image.mime());
+        out.put("encoding", "base64");
+        out.put("width", image.width());
+        out.put("height", image.height());
+        out.put("filename", DiagramExporter.safeName(data.name()) + "." + fmt);
+        out.put("data", Base64.getEncoder().encodeToString(image.data()));
+        out.put("revision", svc().revision());
+        return out;
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    /** Valida el objeto 'size' de suggest_position (solo width y height). */
+    private static void validateSize(Map<String, Object> size) {
+        if (size == null) {
+            return;
+        }
+        for (String key : size.keySet()) {
+            if (!key.equals("width") && !key.equals("height")) {
+                throw new IllegalArgumentException("size solo admite width y height. Recibido: "
+                        + key);
+            }
+        }
+    }
+
+    /** Lee una dimension de 'size' y la valida. */
+    private static double sizeValue(Map<String, Object> size, String key, double fallback) {
+        if (size == null || size.get(key) == null) {
+            return fallback;
+        }
+        Object raw = size.get(key);
+        double value;
+        if (raw instanceof Number number) {
+            value = number.doubleValue();
+        } else {
+            try {
+                value = Double.parseDouble(String.valueOf(raw).trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("size." + key + " debe ser un numero.");
+            }
+        }
+        if (!(value > 0) || Double.isNaN(value) || Double.isInfinite(value)) {
+            throw new IllegalArgumentException("size." + key + " debe ser mayor que 0.");
+        }
+        return value;
+    }
 
     /** Respuesta compacta comun a las mutaciones: ok, ids, revision, counts y warnings. */
     private Map<String, Object> mutationResult(String id, List<String> ids, Map<String, Object> extra,

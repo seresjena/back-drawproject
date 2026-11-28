@@ -68,17 +68,17 @@ WebSocket. Sin token, opera sobre la sala `DEFAULT` (monousuario).
 | --- | --- |
 | Consultar | `get_diagram`, `get_meta`, `list_nodes`, `get_node`, `list_connections`, `list_presets` |
 | Nodos | `add_node`, `update_node`, `update_nodes` (lote), `move_node`, `resize_node`, `duplicate_node`, `z_order_node`, `align_nodes`, `remove_node`, `remove_nodes` (lote) |
-| Conexiones | `add_connection`, `update_connection`, `update_connections` (lote), `reconnect_connection`, `reverse_connection`, `remove_connection`, `remove_connections` (lote) |
+| Conexiones | `add_connection`, `update_connection`, `update_connections` (lote), `reconnect_connection`, `reverse_connection`, `route_connection`, `remove_connection`, `remove_connections` (lote) |
 | Diagrama | `rename_diagram`, `set_background`, `set_grid_size`, `auto_layout`, `clear_diagram`, `validate` |
 | Lotes | `batch` (varias operaciones en orden, todo o nada) |
 | Documentación | `get_node_doc`, `set_node_doc`, `append_node_doc`, `set_node_doc_url`, `remove_node_doc`, `get_doc`, `update_doc`, `patch_doc` |
 | Niveles internos | `list_levels`, `get_level`, `create_level`, `remove_level`, `replace_level` |
 | Respaldo | `snapshot`, `list_snapshots`, `restore`, `undo` |
-| Ver / señalar | `focus_nodes` |
-| Intercambio | `import_diagram`, `export_diagram` |
+| Ver / señalar | `focus_nodes`, `suggest_position` |
+| Intercambio | `import_diagram`, `export_diagram`, `export_docs`, `export_image` |
 
 `auto_layout` ordena todo el diagrama en capas por niveles (clientes → servicios → datos) para
-reducir los cruces de líneas; equivale al botón **Organizar** del editor. Son **51** herramientas.
+reducir los cruces de líneas; equivale al botón **Organizar** del editor. Son **55** herramientas.
 Los niveles internos se direccionan con una `path` de ids de nodos. `get_level`/`replace_level` leen y
 reemplazan un nivel; `add_node`, `update_node(s)`, `remove_node(s)`, `get_node`, las conexiones y
 `focus_nodes` aceptan `path` para operar directamente dentro de un nivel. `create_level` genera
@@ -139,6 +139,17 @@ los proyecta con `fields` y filtra por `status`, `priority` y `tag`, y `batch` t
 Los campos son opcionales, así que los diagramas antiguos siguen cargando. En el editor hay una
 sección **Arquitectura** en el inspector, distintivo/borde por estado, leyenda automática y panel
 de filtros. Tests: `DiagramMcpToolsPhase6Test` (5 casos).
+
+**Fase 7 (ayudas de diseño y exportaciones).** `suggest_position({ near, side?, size?, path? })`
+devuelve `{ x, y, width, height, free }` con una esquina libre alineada a la cuadrícula, sin
+superponerse a otros nodos. `route_connection({ id, path? })` recalcula la ruta ortogonal de una
+conexión evitando nodos, respeta los lados (o los resuelve si son `auto`), guarda como mucho un
+waypoint y cumple los invariantes de geometría (salida/entrada perpendicular, ≤2 ángulos, sin
+atravesar A/B). `export_docs({ format?: "md" | "zip", path? })` entrega las fichas como
+`<label>.md` (mapa de archivos en `md`, ZIP en base64 en `zip`) e incluye subniveles.
+`export_image({ format?: "svg" | "png", path?, theme? })` entrega SVG o PNG en base64 con tema
+`light`/`dark`. Código: `DiagramRouter` y `DiagramExporter`. Tests:
+`DiagramMcpToolsPhase7Test` (8 casos).
 
 Cada nodo puede llevar documentación híbrida: `docUrl` (enlace externo http/https) y `doc`
 (Markdown interno, máximo 100 KB). El agente la gestiona con `get_node_doc`, `set_node_doc`,
@@ -203,7 +214,7 @@ src/main/java/app/arquidraw/backend/
   ArquiDrawBackendApplication.java      # arranque
   model/        PortRef, DiagramNode, DiagramConnection, DiagramData, Bounds, Viewport, NodePreset(s)
   service/      DiagramRepository, InMemoryDiagramRepository, DiagramService, DiagramMerger,
-                DiagramValidator, DiagramChangedEvent
+                DiagramValidator, DiagramRouter, DiagramExporter, AutoLayout, DiagramChangedEvent
   web/          WsClientMessage, WsServerMessage, DiagramWsHandler, WebSocketConfig, WebConfig,
                 DocController, NodeDocument
   mcp/          DiagramMcpTools, BatchOperations, DiagramJson, ArquiDrawResources
