@@ -10,6 +10,8 @@ import app.arquidraw.backend.model.NodePreset;
 import app.arquidraw.backend.model.NodePresets;
 import app.arquidraw.backend.model.Point;
 import app.arquidraw.backend.model.PortRef;
+import app.arquidraw.backend.model.Relation;
+import app.arquidraw.backend.model.TableSchema;
 import app.arquidraw.backend.model.ViewRequest;
 import app.arquidraw.backend.model.Viewport;
 import java.net.URI;
@@ -427,7 +429,7 @@ public class DiagramService {
             List<String> ports, String docUrl, String doc) {
         return addNode(origin, path, null, label, sublabel, technology, summary, presetKey, x, y,
                 width, height, shape, icon, fill, stroke, textColor, ports, docUrl, doc,
-                NodeMetadata.EMPTY);
+                NodeMetadata.EMPTY, null);
     }
 
     /**
@@ -440,7 +442,8 @@ public class DiagramService {
             Double width, Double height, String shape, String icon, String fill, String stroke,
             String textColor, List<String> ports, String docUrl, String doc) {
         return addNode(origin, path, id, label, sublabel, technology, summary, presetKey, x, y, width,
-                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY);
+                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY,
+                null);
     }
 
     /** Agrega un nodo (id automatico) con metadatos de arquitectura. */
@@ -449,7 +452,8 @@ public class DiagramService {
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
         return addNode(origin, path, null, label, sublabel, technology, summary, presetKey, x, y,
-                width, height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata);
+                width, height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata,
+                null);
     }
 
     /** Agrega un nodo con id explicito y metadatos de arquitectura. */
@@ -457,6 +461,26 @@ public class DiagramService {
             String sublabel, String technology, String summary, String presetKey, Double x, Double y,
             Double width, Double height, String shape, String icon, String fill, String stroke,
             String textColor, List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
+        return addNode(origin, path, id, label, sublabel, technology, summary, presetKey, x, y, width,
+                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata, null);
+    }
+
+    /** Agrega un nodo con el esquema de tabla indicado (id automatico). */
+    public DiagramNode addNode(String origin, List<String> path, String label, String sublabel,
+            String technology, String summary, String presetKey, Double x, Double y, Double width,
+            Double height, String shape, String icon, String fill, String stroke, String textColor,
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata, TableSchema table) {
+        return addNode(origin, path, null, label, sublabel, technology, summary, presetKey, x, y,
+                width, height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata,
+                table);
+    }
+
+    /** Agrega un nodo con id explicito, metadatos y esquema de tabla. */
+    public DiagramNode addNode(String origin, List<String> path, String id, String label,
+            String sublabel, String technology, String summary, String presetKey, Double x, Double y,
+            Double width, Double height, String shape, String icon, String fill, String stroke,
+            String textColor, List<String> ports, String docUrl, String doc, NodeMetadata metadata,
+            TableSchema table) {
 
         NodeMetadata meta = metadata == null ? NodeMetadata.EMPTY : metadata;
         DiagramData d = repository.load();
@@ -492,7 +516,7 @@ public class DiagramService {
                 meta.priority(),
                 meta.owner() == null ? "" : meta.owner(),
                 meta.tags() == null ? List.of() : meta.tags(),
-                meta.links() == null ? NodeLinks.empty() : meta.links());
+                meta.links() == null ? NodeLinks.empty() : meta.links(), table);
 
         mutate(origin, root -> updateLevelAt(root, path,
                 level -> copy(level).nodes(append(level.nodes(), node)).build()), List.of(nodeId));
@@ -504,7 +528,7 @@ public class DiagramService {
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc) {
         return updateNode(origin, path, id, label, sublabel, technology, summary, x, y, width, height,
-                shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY);
+                shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY, null);
     }
 
     /** Modifica un nodo y sus metadatos de arquitectura. */
@@ -512,8 +536,17 @@ public class DiagramService {
             String sublabel, String technology, String summary, Double x, Double y, Double width,
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
+        return updateNode(origin, path, id, label, sublabel, technology, summary, x, y, width, height,
+                shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata, null);
+    }
+
+    /** Modifica un nodo, sus metadatos y su esquema de tabla. */
+    public DiagramNode updateNode(String origin, List<String> path, String id, String label,
+            String sublabel, String technology, String summary, Double x, Double y, Double width,
+            Double height, String shape, String icon, String fill, String stroke, String textColor,
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata, TableSchema table) {
         return patchNode(origin, path, id, label, sublabel, technology, summary, x, y, width,
-                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata);
+                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata, table);
     }
 
     /** Aplica el mismo patch a varios nodos a la vez (estilo/serie). */
@@ -522,7 +555,7 @@ public class DiagramService {
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc) {
         return updateNodes(origin, path, ids, label, sublabel, technology, summary, x, y, width, height,
-                shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY);
+                shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY, null);
     }
 
     /** Aplica el mismo patch (incluidos metadatos) a varios nodos a la vez. */
@@ -530,6 +563,15 @@ public class DiagramService {
             String sublabel, String technology, String summary, Double x, Double y, Double width,
             Double height, String shape, String icon, String fill, String stroke, String textColor,
             List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
+        return updateNodes(origin, path, ids, label, sublabel, technology, summary, x, y, width,
+                height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata, null);
+    }
+
+    /** Aplica el mismo patch (incluido el esquema) a varios nodos a la vez. */
+    public List<DiagramNode> updateNodes(String origin, List<String> path, List<String> ids, String label,
+            String sublabel, String technology, String summary, Double x, Double y, Double width,
+            Double height, String shape, String icon, String fill, String stroke, String textColor,
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata, TableSchema table) {
 
         if (ids == null || ids.isEmpty()) {
             throw new IllegalArgumentException("Indica al menos un id.");
@@ -537,7 +579,7 @@ public class DiagramService {
         List<DiagramNode> result = new ArrayList<>();
         for (String id : ids) {
             result.add(patchNode(origin, path, id, label, sublabel, technology, summary, x, y, width,
-                    height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata));
+                    height, shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata, table));
         }
         return result;
     }
@@ -818,15 +860,15 @@ public class DiagramService {
     private DiagramNode patchNode(String origin, List<String> path, String id, String label,
             String sublabel, String technology, String summary, Double x, Double y, Double width,
             Double height, String shape, String icon, String fill, String stroke, String textColor,
-            List<String> ports, String docUrl, String doc) {
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
         return patchNode(origin, path, id, label, sublabel, technology, summary, x, y, width, height,
-                shape, icon, fill, stroke, textColor, ports, docUrl, doc, NodeMetadata.EMPTY);
+                shape, icon, fill, stroke, textColor, ports, docUrl, doc, metadata, null);
     }
 
     private DiagramNode patchNode(String origin, List<String> path, String id, String label,
             String sublabel, String technology, String summary, Double x, Double y, Double width,
             Double height, String shape, String icon, String fill, String stroke, String textColor,
-            List<String> ports, String docUrl, String doc, NodeMetadata metadata) {
+            List<String> ports, String docUrl, String doc, NodeMetadata metadata, TableSchema table) {
 
         NodeMetadata meta = metadata == null ? NodeMetadata.EMPTY : metadata;
         DiagramData d = repository.load();
@@ -859,7 +901,8 @@ public class DiagramService {
                 meta.priority() != null ? meta.priority() : existing.priority(),
                 meta.owner() != null ? meta.owner() : existing.owner(),
                 meta.tags() != null ? meta.tags() : existing.tags(),
-                meta.links() != null ? meta.links() : existing.links());
+                meta.links() != null ? meta.links() : existing.links(),
+                table == null ? existing.table() : table);
 
         mutate(origin, root -> updateLevelAt(root, path,
                 lvl -> copy(lvl).nodes(replaceNodeList(lvl.nodes(), updated)).build()), List.of(id));
@@ -890,7 +933,8 @@ public class DiagramService {
                 existing.technology(), existing.summary(), existing.docUrl(), existing.doc(),
                 existing.shape(), existing.fill(), existing.stroke(), existing.textColor(),
                 existing.icon(), existing.ports(), null, existing.portal(), existing.status(),
-                existing.priority(), existing.owner(), existing.tags(), existing.links());
+                existing.priority(), existing.owner(), existing.tags(), existing.links(),
+                existing.table());
         Map<String, DiagramData> levels = new HashMap<>(d.levels());
         if (existing.childLevelId() != null && !existing.childLevelId().isBlank()) {
             DiagramData child = d.level(existing.childLevelId());
@@ -917,7 +961,7 @@ public class DiagramService {
             DiagramNode copy = new DiagramNode(id, n.x(), n.y(), n.width(), n.height(), n.label(),
                     n.sublabel(), n.technology(), n.summary(), n.docUrl(), n.doc(), n.shape(), n.fill(),
                     n.stroke(), n.textColor(), n.icon(), n.ports(), null, n.portal(), n.status(),
-                    n.priority(), n.owner(), n.tags(), n.links());
+                    n.priority(), n.owner(), n.tags(), n.links(), n.table());
             if (n.childLevelId() != null && !n.childLevelId().isBlank()) {
                 DiagramData child = level.level(n.childLevelId());
                 if (child != null) {
@@ -935,7 +979,7 @@ public class DiagramService {
                             c.from().side()),
                     new PortRef(ids.getOrDefault(c.to().nodeId(), c.to().nodeId()), c.to().side()),
                     c.label(), c.routing(), c.stroke(), c.animation(), c.arrow(), c.color(),
-                    c.width(), c.waypoints()));
+                    c.width(), c.waypoints(), c.relation()));
         }
         return copy(level).nodes(nodes).connections(connections).levels(levels).build();
     }
@@ -1058,7 +1102,7 @@ public class DiagramService {
             String stroke, String animation, String arrow, String color, Double width,
             List<Point> waypoints) {
         return addConnection(origin, path, null, fromId, toId, fromSide, toSide, label, routing,
-                stroke, animation, arrow, color, width, waypoints);
+                stroke, animation, arrow, color, width, waypoints, null);
     }
 
     /**
@@ -1069,6 +1113,24 @@ public class DiagramService {
             String fromId, String toId, String fromSide, String toSide, String label, String routing,
             String stroke, String animation, String arrow, String color, Double width,
             List<Point> waypoints) {
+        return addConnection(origin, path, id, fromId, toId, fromSide, toSide, label, routing,
+                stroke, animation, arrow, color, width, waypoints, null);
+    }
+
+    /** Agrega una conexion con relacion de base de datos (id automatico). */
+    public DiagramConnection addConnection(String origin, List<String> path, String fromId,
+            String toId, String fromSide, String toSide, String label, String routing,
+            String stroke, String animation, String arrow, String color, Double width,
+            List<Point> waypoints, Relation relation) {
+        return addConnection(origin, path, null, fromId, toId, fromSide, toSide, label, routing,
+                stroke, animation, arrow, color, width, waypoints, relation);
+    }
+
+    /** Agrega una conexion con id explicito y relacion de base de datos. */
+    public DiagramConnection addConnection(String origin, List<String> path, String id,
+            String fromId, String toId, String fromSide, String toSide, String label, String routing,
+            String stroke, String animation, String arrow, String color, Double width,
+            List<Point> waypoints, Relation relation) {
 
         DiagramData d = repository.load();
         DiagramData level = resolveLevel(d, path);
@@ -1084,7 +1146,7 @@ public class DiagramService {
         }
         DiagramConnection c = new DiagramConnection(connectionId, new PortRef(fromId, fromSide),
                 new PortRef(toId, toSide), label, routing, stroke, animation, arrow, color,
-                width == null ? 0 : width, waypoints);
+                width == null ? 0 : width, waypoints, relation);
 
         mutate(origin, root -> updateLevelAt(root, path,
                 lvl -> copy(lvl).connections(append(lvl.connections(), c)).build()),
@@ -1095,15 +1157,31 @@ public class DiagramService {
     public DiagramConnection updateConnection(String origin, List<String> path, String id,
             String label, String routing, String stroke, String animation, String arrow,
             String color, Double width, List<Point> waypoints) {
+        return updateConnection(origin, path, id, label, routing, stroke, animation, arrow, color,
+                width, waypoints, null);
+    }
+
+    /** Modifica una conexion, incluida su relacion de base de datos. */
+    public DiagramConnection updateConnection(String origin, List<String> path, String id,
+            String label, String routing, String stroke, String animation, String arrow,
+            String color, Double width, List<Point> waypoints, Relation relation) {
 
         return patchConnection(origin, path, id, label, routing, stroke, animation, arrow, color,
-                width, waypoints);
+                width, waypoints, relation);
     }
 
     /** Aplica el mismo patch a varias conexiones a la vez. */
     public List<DiagramConnection> updateConnections(String origin, List<String> path,
             List<String> ids, String label, String routing, String stroke, String animation,
             String arrow, String color, Double width) {
+        return updateConnections(origin, path, ids, label, routing, stroke, animation, arrow, color,
+                width, null);
+    }
+
+    /** Aplica el mismo patch (incluida la relacion) a varias conexiones. */
+    public List<DiagramConnection> updateConnections(String origin, List<String> path,
+            List<String> ids, String label, String routing, String stroke, String animation,
+            String arrow, String color, Double width, Relation relation) {
 
         if (ids == null || ids.isEmpty()) {
             throw new IllegalArgumentException("Indica al menos un id.");
@@ -1111,14 +1189,14 @@ public class DiagramService {
         List<DiagramConnection> result = new ArrayList<>();
         for (String id : ids) {
             result.add(patchConnection(origin, path, id, label, routing, stroke, animation, arrow,
-                    color, width, null));
+                    color, width, null, relation));
         }
         return result;
     }
 
     private DiagramConnection patchConnection(String origin, List<String> path, String id,
             String label, String routing, String stroke, String animation, String arrow,
-            String color, Double width, List<Point> waypoints) {
+            String color, Double width, List<Point> waypoints, Relation relation) {
 
         DiagramData d = repository.load();
         DiagramData level = resolveLevel(d, path);
@@ -1134,7 +1212,8 @@ public class DiagramService {
                 arrow != null ? arrow : existing.arrow(),
                 color != null ? color : existing.color(),
                 width != null ? width : existing.width(),
-                waypoints != null ? waypoints : existing.waypoints());
+                waypoints != null ? waypoints : existing.waypoints(),
+                relation == null ? existing.relation() : relation);
 
         mutate(origin, root -> updateLevelAt(root, path,
                 lvl -> copy(lvl).connections(replaceConnList(lvl.connections(), updated)).build()),
@@ -1162,7 +1241,8 @@ public class DiagramService {
                 new PortRef(fn, fromSide != null ? fromSide : existing.from().side()),
                 new PortRef(tn, toSide != null ? toSide : existing.to().side()),
                 existing.label(), existing.routing(), existing.stroke(), existing.animation(),
-                existing.arrow(), existing.color(), existing.width(), existing.waypoints());
+                existing.arrow(), existing.color(), existing.width(), existing.waypoints(),
+                existing.relation());
 
         mutate(origin, diag -> copy(diag).nodes(diag.nodes()).connections(replaceConnList(diag.connections(), updated)).build(), List.of(id));
         return updated;
@@ -1177,7 +1257,8 @@ public class DiagramService {
         }
         DiagramConnection updated = new DiagramConnection(existing.id(), existing.to(), existing.from(),
                 existing.label(), existing.routing(), existing.stroke(), existing.animation(),
-                existing.arrow(), existing.color(), existing.width(), existing.waypoints());
+                existing.arrow(), existing.color(), existing.width(), existing.waypoints(),
+                existing.relation());
         mutate(origin, diag -> copy(diag).nodes(diag.nodes()).connections(replaceConnList(diag.connections(), updated)).build(), List.of(id));
         return updated;
     }
@@ -1323,10 +1404,10 @@ public class DiagramService {
                         : connection.label(),
                 in ? "Desde el nivel superior" : "Hacia el nivel superior",
                 "", "", "pill", in ? "#e6efff" : "#e2f7ee", in ? "#2f6bd8" : "#1f9d6b",
-                "#1f2430", in ? "portalIn" : "portalOut",
-                List.of("top", "right", "bottom", "left"), null,
-                new DiagramPortal(direction, connection.id(),
-                        in ? connection.to().side() : connection.from().side()));
+                 "#1f2430", in ? "portalIn" : "portalOut",
+                 List.of("top", "right", "bottom", "left"), null,
+                 new DiagramPortal(direction, connection.id(),
+                         in ? connection.to().side() : connection.from().side()));
     }
 
     // ------------------------------------------------------------------ helpers

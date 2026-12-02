@@ -3,9 +3,13 @@ package app.arquidraw.backend.service;
 import app.arquidraw.backend.model.DiagramConnection;
 import app.arquidraw.backend.model.DiagramData;
 import app.arquidraw.backend.model.DiagramNode;
+import app.arquidraw.backend.model.Relation;
+import app.arquidraw.backend.model.TableColumn;
+import app.arquidraw.backend.model.TableSchema;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,9 +48,14 @@ public final class DiagramValidator {
     private static void walk(DiagramData level, List<String> path, DiagramData parent,
             Accumulator acc) {
         Set<String> nodeIds = new HashSet<>();
+        Map<String, DiagramNode> byId = new LinkedHashMap<>();
+        for (DiagramNode node : level.nodes()) {
+            byId.putIfAbsent(node.id(), node);
+        }
         for (DiagramNode node : level.nodes()) {
             nodeIds.add(node.id());
             acc.nodeIds.merge(node.id(), 1, Integer::sum);
+            validateTable(level, path, node, byId, acc);
 
             String childId = node.childLevelId();
             if (childId != null && !childId.isBlank()) {
@@ -84,6 +93,14 @@ public final class DiagramValidator {
 
         for (DiagramConnection connection : level.connections()) {
             acc.connectionIds.merge(connection.id(), 1, Integer::sum);
+            Relation relation = connection.relation();
+            if (relation != null && !relation.isEmpty()
+                    && !Relation.VALID_CARDINALITIES.contains(relation.cardinality())) {
+                acc.add("invalid_cardinality",
+                        "La conexion '" + connection.id() + "' tiene una cardinalidad invalida: "
+                                + relation.cardinality() + ".",
+                        path, null, connection.id(), null, null, false);
+            }
             if (connection.from() == null || !nodeIds.contains(connection.from().nodeId())) {
                 acc.add("connection_missing_node",
                         "La conexion '" + connection.id() + "' sale de un nodo inexistente.",
@@ -122,6 +139,64 @@ public final class DiagramValidator {
                             "Los nodos '" + a.label() + "' y '" + b.label() + "' se superponen.",
                             path, null, null, null, List.of(a.id(), b.id()), false);
                 }
+            }
+        }
+    }
+
+    private static void validateTable(DiagramData level, List<String> path, DiagramNode node,
+            Map<String, DiagramNode> byId, Accumulator acc) {
+        TableSchema table = node.table();
+        if (table == null) {
+            return;
+        }
+        Set<String> names = new HashSet<>();
+        Set<String> available = new HashSet<>();
+        int primaryKeys = 0;
+        for (TableColumn column : table.columns()) {
+            if (!names.add(column.normalizedName())) {
+                acc.add("duplicate_column",
+                        "La tabla '" + node.label() + "' tiene dos columnas llamadas '"
+                                + column.name() + "'.",
+                        path, node.id(), null, null, null, false);
+            }
+            available.add(column.normalizedName());
+            if (column.pk()) {
+                primaryKeys++;
+            }
+        }
+        if (primaryKeys > 1) {
+            acc.add("multiple_primary_keys",
+                    "La tabla '" + node.label() + "' tiene " + primaryKeys + " claves primarias.",
+                    path, node.id(), null, null, null, false);
+        }
+        for (TableColumn column : table.columns()) {
+            if (column.references() == null || column.references().isBlank()) {
+                continue;
+            }
+            String targetId = column.references().tableId();
+            String targetColumn = column.references().column();
+            DiagramNode target = byId.get(targetId);
+            if (target == null || target.table() == null) {
+                acc.add("fk_missing_table",
+                        "La columna '" + column.name() + "' de '" + node.label()
+                                + "' referencia la tabla inexistente '" + targetId + "'.",
+                        path, node.id(), null, null, null, false);
+                continue;
+            }
+            boolean targetHasColumn = target.table().columns().stream()
+                    .anyMatch(c -> c.normalizedName().equalsIgnoreCase(targetColumn));
+            if (!targetHasColumn) {
+                acc.add("fk_missing_column",
+                        "La columna '" + column.name() + "' de '" + node.label()
+                                + "' referencia '" + targetColumn + "', que no existe en '"
+                                + target.label() + "'.",
+                        path, node.id(), null, null, null, false);
+            }
+            if (!available.contains(column.normalizedName())) {
+                acc.add("fk_source_column_missing",
+                        "La columna '" + column.name() + "' de '" + node.label()
+                                + "' no existe en su tabla.",
+                        path, node.id(), null, null, null, false);
             }
         }
     }

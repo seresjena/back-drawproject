@@ -34,7 +34,8 @@ public record DiagramNode(
         Integer priority,
         String owner,
         List<String> tags,
-        NodeLinks links) {
+        NodeLinks links,
+        TableSchema table) {
 
     public static final String DEFAULT_SHAPE = "rounded";
     public static final String DEFAULT_FILL = "#ffffff";
@@ -64,6 +65,7 @@ public record DiagramNode(
         owner = owner == null ? "" : owner.trim();
         tags = normalizeTags(tags);
         links = links == null ? NodeLinks.empty() : links;
+        table = table == null || table.isEmpty() ? null : table;
     }
 
     /**
@@ -76,7 +78,7 @@ public record DiagramNode(
             List<String> ports, String childLevelId, DiagramPortal portal) {
         this(id, x, y, width, height, label, sublabel, technology, summary, docUrl, doc, shape, fill,
                 stroke, textColor, icon, ports, childLevelId, portal, "", null, "", List.of(),
-                NodeLinks.empty());
+                NodeLinks.empty(), null);
     }
 
     /**
@@ -121,49 +123,49 @@ public record DiagramNode(
     public DiagramNode movedTo(double nx, double ny) {
         return new DiagramNode(id, nx, ny, width, height, label, sublabel, technology, summary, docUrl,
                 doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
-                owner, tags, links);
+                owner, tags, links, table);
     }
 
     public DiagramNode resizedTo(double nw, double nh) {
         return new DiagramNode(id, x, y, nw, nh, label, sublabel, technology, summary, docUrl, doc, shape,
                 fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority, owner,
-                tags, links);
+                tags, links, table);
     }
 
     public DiagramNode relabeled(String newLabel, String newSublabel) {
         return new DiagramNode(id, x, y, width, height, newLabel, newSublabel, technology, summary, docUrl,
                 doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
-                owner, tags, links);
+                owner, tags, links, table);
     }
 
     public DiagramNode withSummary(String newSummary) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, technology, newSummary, docUrl,
                 doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
-                owner, tags, links);
+                owner, tags, links, table);
     }
 
     public DiagramNode withTechnology(String newTechnology) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, newTechnology, summary, docUrl,
                 doc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
-                owner, tags, links);
+                owner, tags, links, table);
     }
 
     public DiagramNode withDocumentation(String newDocUrl, String newDoc) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, technology, summary, newDocUrl,
                 newDoc, shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status,
-                priority, owner, tags, links);
+                priority, owner, tags, links, table);
     }
 
     public DiagramNode withChildLevel(String levelId) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, technology, summary, docUrl, doc,
                 shape, fill, stroke, textColor, icon, ports, levelId, portal, status, priority, owner,
-                tags, links);
+                tags, links, table);
     }
 
     public DiagramNode withPortal(DiagramPortal newPortal) {
         return new DiagramNode(id, x, y, width, height, label, sublabel, technology, summary, docUrl, doc,
                 shape, fill, stroke, textColor, icon, ports, childLevelId, newPortal, status, priority,
-                owner, tags, links);
+                owner, tags, links, table);
     }
 
     /**
@@ -178,7 +180,16 @@ public record DiagramNode(
                 newPriority != null ? newPriority : priority,
                 newOwner != null ? newOwner : owner,
                 newTags != null ? newTags : tags,
-                newLinks != null ? newLinks : links);
+                newLinks != null ? newLinks : links, table);
+    }
+
+    public DiagramNode withTable(TableSchema newTable) {
+        if (newTable == null) {
+            return this;
+        }
+        return new DiagramNode(id, x, y, width, height, label, sublabel, technology, summary, docUrl, doc,
+                shape, fill, stroke, textColor, icon, ports, childLevelId, portal, status, priority,
+                owner, tags, links, newTable);
     }
 
     private static String normalizeStatus(String value) {

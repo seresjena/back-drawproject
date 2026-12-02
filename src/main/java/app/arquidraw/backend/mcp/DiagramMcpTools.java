@@ -12,6 +12,7 @@ import app.arquidraw.backend.model.Viewport;
 import app.arquidraw.backend.service.DiagramExporter;
 import app.arquidraw.backend.service.DiagramRouter;
 import app.arquidraw.backend.service.DiagramService;
+import app.arquidraw.backend.service.SchemaExporter;
 import app.arquidraw.backend.service.DiagramValidator;
 import app.arquidraw.backend.service.InMemoryDiagramRepository;
 import app.arquidraw.backend.service.RevisionConflictException;
@@ -56,7 +57,7 @@ public class DiagramMcpTools {
     private static final List<String> NODE_FIELDS = List.of("id", "x", "y", "width", "height",
             "label", "sublabel", "technology", "summary", "docUrl", "doc", "shape", "fill",
             "stroke", "textColor", "icon", "ports", "childLevelId", "portal", "status", "priority",
-            "owner", "tags", "links");
+            "owner", "tags", "links", "table");
 
     private final RoomManager rooms;
     private final ObjectMapper mapper;
@@ -573,7 +574,7 @@ public class DiagramMcpTools {
         return out;
     }
 
-    @McpTool(name = "add_node", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false), description = "Agrega un componente. Si se indica 'preset' se heredan forma, colores, icono y tamano (ver list_presets). Indica 'technology' (tecnologia principal) y 'summary' (que hace). Puede incluir 'docUrl' y 'doc'. Para un nivel interno, pasa 'path'. Si no pasas x/y, al terminar llama a auto_layout para ordenar el diagrama.")
+    @McpTool(name = "add_node", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false), description = "Agrega un componente. Si se indica 'preset' se heredan forma, colores, icono y tamano (ver list_presets). Indica 'technology' (tecnologia principal) y 'summary' (que hace). Puede incluir 'docUrl', 'doc' y 'table' (esquema ER: { columns: [{ name, type, pk?, nullable?, unique?, default?, references? }] }). Para un nivel interno, pasa 'path'. Si no pasas x/y, al terminar llama a auto_layout para ordenar el diagrama.")
     public Map<String, Object> addNode(
             @McpToolParam(description = "Texto principal del componente", required = true) String label,
             @McpToolParam(description = "Texto secundario / descripcion", required = false) String sublabel,
@@ -597,21 +598,33 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Responsable del componente", required = false) String owner,
             @McpToolParam(description = "Etiquetas libres para agrupar y filtrar", required = false) List<String> tags,
             @McpToolParam(description = "Enlaces externos: { repo?, service?, docs?, dashboard? }", required = false) Map<String, String> links,
+            @McpToolParam(description = "Esquema de tabla ER: { columns: [{ name, type?, pk?, nullable?, unique?, default?, references? }] }. Objeto vacio quita el esquema", required = false) Map<String, Object> table,
             @McpToolParam(description = "Ruta de ids hasta el nivel donde se agrega (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("label", "sublabel", "technology", "summary", "preset",
                 "x", "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor",
-                "ports", "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path",
-                "verbose"));
+                "ports", "docUrl", "doc", "status", "priority", "owner", "tags", "links", "table",
+                "path", "verbose"));
         DiagramNode node = guarded(expectedRevision, () -> svc().addNode(ORIGIN, path, label, sublabel,
                 technology, summary, preset, x, y, width, height, shape, icon, fill, stroke, textColor,
-                ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links)));
+                ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links),
+                DiagramJson.table(mapper, table)));
         return mutationResult(node.id(), null, null, verbose);
     }
 
-    @McpTool(name = "update_node", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Modifica un componente existente. Solo cambia los campos indicados; acepta 'doc' y 'docUrl'. Para un nodo de un nivel interno, pasa 'path'.")
+    public Map<String, Object> addNode(String label, String sublabel, String technology, String summary,
+            String preset, Double x, Double y, Double width, Double height, String shape, String icon,
+            String fill, String stroke, String textColor, List<String> ports, String docUrl, String doc,
+            String status, Integer priority, String owner, List<String> tags, Map<String, String> links,
+            List<String> path, Boolean verbose, Long expectedRevision, McpSchema.CallToolRequest request) {
+        return addNode(label, sublabel, technology, summary, preset, x, y, width, height, shape, icon,
+                fill, stroke, textColor, ports, docUrl, doc, status, priority, owner, tags, links, null,
+                path, verbose, expectedRevision, request);
+    }
+
+    @McpTool(name = "update_node", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Modifica un componente existente. Solo cambia los campos indicados; acepta 'doc', 'docUrl' y 'table'. Un campo omitido conserva su valor; un objeto 'table' vacio quita el esquema ER. Para un nodo de un nivel interno, pasa 'path'.")
     public Map<String, Object> updateNode(
             @McpToolParam(description = "Id del nodo", required = true) String id,
             @McpToolParam(description = "Nuevo texto principal", required = false) String label,
@@ -635,17 +648,30 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Responsable; vacio para quitarlo", required = false) String owner,
             @McpToolParam(description = "Etiquetas; lista vacia para quitarlas", required = false) List<String> tags,
             @McpToolParam(description = "Enlaces externos: { repo?, service?, docs?, dashboard? }; objeto vacio para quitarlos", required = false) Map<String, String> links,
+            @McpToolParam(description = "Esquema ER: { columns: [...] }; objeto vacio para quitarlo, omitido para conservarlo", required = false) Map<String, Object> table,
             @McpToolParam(description = "Ruta de ids hasta el nivel que contiene el nodo (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("id", "label", "sublabel", "technology", "summary", "x",
                 "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor", "ports",
-                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path", "verbose"));
+                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "table", "path",
+                "verbose"));
         DiagramNode node = guarded(expectedRevision, () -> svc().updateNode(ORIGIN, path, id, label,
                 sublabel, technology, summary, x, y, width, height, shape, icon, fill, stroke,
-                textColor, ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links)));
+                textColor, ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links),
+                DiagramJson.table(mapper, table)));
         return mutationResult(node.id(), null, null, verbose);
+    }
+
+    public Map<String, Object> updateNode(String id, String label, String sublabel, String technology,
+            String summary, Double x, Double y, Double width, Double height, String shape, String icon,
+            String fill, String stroke, String textColor, List<String> ports, String docUrl, String doc,
+            String status, Integer priority, String owner, List<String> tags, Map<String, String> links,
+            List<String> path, Boolean verbose, Long expectedRevision, McpSchema.CallToolRequest request) {
+        return updateNode(id, label, sublabel, technology, summary, x, y, width, height, shape, icon,
+                fill, stroke, textColor, ports, docUrl, doc, status, priority, owner, tags, links, null,
+                path, verbose, expectedRevision, request);
     }
 
     @McpTool(name = "move_node", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Mueve un componente a una posicion (esquina superior izquierda).")
@@ -698,7 +724,7 @@ public class DiagramMcpTools {
         return mutationResult(null, ids, null, verbose);
     }
 
-    @McpTool(name = "update_nodes", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Aplica el mismo cambio a varios componentes a la vez (p. ej. el mismo color o tamano). Acepta 'doc' y 'docUrl'. Para nodos de un nivel interno, pasa 'path'.")
+    @McpTool(name = "update_nodes", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Aplica el mismo cambio a varios componentes a la vez (p. ej. el mismo color, tamano o esquema 'table'). Acepta 'doc' y 'docUrl'. Para nodos de un nivel interno, pasa 'path'.")
     public Map<String, Object> updateNodes(
             @McpToolParam(description = "Ids de los nodos", required = true) List<String> ids,
             @McpToolParam(description = "Nuevo texto principal", required = false) String label,
@@ -722,17 +748,31 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Responsable; vacio para quitarlo", required = false) String owner,
             @McpToolParam(description = "Etiquetas; lista vacia para quitarlas", required = false) List<String> tags,
             @McpToolParam(description = "Enlaces externos: { repo?, service?, docs?, dashboard? }; objeto vacio para quitarlos", required = false) Map<String, String> links,
+            @McpToolParam(description = "Esquema ER: { columns: [...] }; objeto vacio para quitarlo, omitido para conservarlo", required = false) Map<String, Object> table,
             @McpToolParam(description = "Ruta de ids hasta el nivel que contiene los nodos (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("ids", "label", "sublabel", "technology", "summary", "x",
                 "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor", "ports",
-                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path", "verbose"));
+                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "table", "path",
+                "verbose"));
         guardedRun(expectedRevision, () -> svc().updateNodes(ORIGIN, path, ids, label, sublabel,
                 technology, summary, x, y, width, height, shape, icon, fill, stroke, textColor,
-                ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links)));
+                ports, docUrl, doc, nodeMetadata(status, priority, owner, tags, links),
+                DiagramJson.table(mapper, table)));
         return mutationResult(null, ids, null, verbose);
+    }
+
+    public Map<String, Object> updateNodes(List<String> ids, String label, String sublabel,
+            String technology, String summary, Double x, Double y, Double width, Double height,
+            String shape, String icon, String fill, String stroke, String textColor, List<String> ports,
+            String docUrl, String doc, String status, Integer priority, String owner, List<String> tags,
+            Map<String, String> links, List<String> path, Boolean verbose, Long expectedRevision,
+            McpSchema.CallToolRequest request) {
+        return updateNodes(ids, label, sublabel, technology, summary, x, y, width, height, shape, icon,
+                fill, stroke, textColor, ports, docUrl, doc, status, priority, owner, tags, links, null,
+                path, verbose, expectedRevision, request);
     }
 
     @McpTool(name = "duplicate_node", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false), description = "Duplica un componente (nuevo id) desplazado un offset. Por defecto 30,30.")
@@ -789,7 +829,7 @@ public class DiagramMcpTools {
     }
 
     // ------------------------------------------------------------------ conexiones
-    @McpTool(name = "add_connection", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false), description = "Conecta dos componentes. Los lados admiten top/right/bottom/left o 'auto'. Para un nivel interno, pasa 'path'.")
+    @McpTool(name = "add_connection", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false), description = "Conecta dos componentes. Los lados admiten top/right/bottom/left o 'auto'. Acepta 'relation' ({ cardinality: 1:1 | 1:N | N:M, identifying? }) para relaciones ER. Para un nivel interno, pasa 'path'.")
     public Map<String, Object> addConnection(
             @McpToolParam(description = "Id del nodo origen", required = true) String from,
             @McpToolParam(description = "Id del nodo destino", required = true) String to,
@@ -803,19 +843,30 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Color (hex)", required = false) String color,
             @McpToolParam(description = "Grosor en px", required = false) Double width,
             @McpToolParam(description = "Puntos de paso manuales [{x,y},...] para forzar el recorrido", required = false) List<Point> waypoints,
+            @McpToolParam(description = "Relacion ER: { cardinality: 1:1 | 1:N | N:M, identifying? }. Objeto vacio no crea relacion", required = false) Map<String, Object> relation,
             @McpToolParam(description = "Ruta de ids hasta el nivel donde se conecta (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("from", "to", "fromSide", "toSide", "label", "routing",
-                "stroke", "animation", "arrow", "color", "width", "waypoints", "path", "verbose"));
+                "stroke", "animation", "arrow", "color", "width", "waypoints", "relation", "path",
+                "verbose"));
         DiagramConnection connection = guarded(expectedRevision,
                 () -> svc().addConnection(ORIGIN, path, from, to, fromSide, toSide, label, routing,
-                        stroke, animation, arrow, color, width, waypoints));
+                        stroke, animation, arrow, color, width, waypoints,
+                        DiagramJson.relation(mapper, relation)));
         return mutationResult(connection.id(), null, null, verbose);
     }
 
-    @McpTool(name = "update_connection", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Modifica una conexion existente. Solo cambia los campos indicados. Para un nivel interno, pasa 'path'.")
+    public Map<String, Object> addConnection(String from, String to, String fromSide, String toSide,
+            String label, String routing, String stroke, String animation, String arrow, String color,
+            Double width, List<Point> waypoints, List<String> path, Boolean verbose,
+            Long expectedRevision, McpSchema.CallToolRequest request) {
+        return addConnection(from, to, fromSide, toSide, label, routing, stroke, animation, arrow,
+                color, width, waypoints, null, path, verbose, expectedRevision, request);
+    }
+
+    @McpTool(name = "update_connection", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Modifica una conexion existente. Solo cambia los campos indicados; acepta 'relation' ({ cardinality, identifying? }); objeto vacio la quita. Para un nivel interno, pasa 'path'.")
     public Map<String, Object> updateConnection(
             @McpToolParam(description = "Id de la conexion", required = true) String id,
             @McpToolParam(description = "Nueva etiqueta", required = false) String label,
@@ -826,16 +877,25 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Nuevo color", required = false) String color,
             @McpToolParam(description = "Nuevo grosor", required = false) Double width,
             @McpToolParam(description = "Puntos de paso manuales [{x,y},...] (vacio = recorrido automatico)", required = false) List<Point> waypoints,
+            @McpToolParam(description = "Relacion ER: { cardinality: 1:1 | 1:N | N:M, identifying? }; objeto vacio para quitarla, omitido para conservarla", required = false) Map<String, Object> relation,
             @McpToolParam(description = "Ruta de ids hasta el nivel que contiene la conexion (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("id", "label", "routing", "stroke", "animation", "arrow",
-                "color", "width", "waypoints", "path", "verbose"));
+                "color", "width", "waypoints", "relation", "path", "verbose"));
         DiagramConnection connection = guarded(expectedRevision,
                 () -> svc().updateConnection(ORIGIN, path, id, label, routing, stroke, animation,
-                        arrow, color, width, waypoints));
+                        arrow, color, width, waypoints, DiagramJson.relation(mapper, relation)));
         return mutationResult(connection.id(), null, null, verbose);
+    }
+
+    public Map<String, Object> updateConnection(String id, String label, String routing, String stroke,
+            String animation, String arrow, String color, Double width, List<Point> waypoints,
+            List<String> path, Boolean verbose, Long expectedRevision,
+            McpSchema.CallToolRequest request) {
+        return updateConnection(id, label, routing, stroke, animation, arrow, color, width, waypoints,
+                null, path, verbose, expectedRevision, request);
     }
 
     @McpTool(name = "remove_connection", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = true, openWorldHint = false), description = "Elimina una conexion. Para un nivel interno, pasa 'path'.")
@@ -862,7 +922,7 @@ public class DiagramMcpTools {
         return mutationResult(null, ids, null, verbose);
     }
 
-    @McpTool(name = "update_connections", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Aplica el mismo cambio a varias conexiones a la vez (p. ej. la misma animacion). Para un nivel interno, pasa 'path'.")
+    @McpTool(name = "update_connections", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Aplica el mismo cambio a varias conexiones a la vez (p. ej. la misma animacion o 'relation'). Para un nivel interno, pasa 'path'.")
     public Map<String, Object> updateConnections(
             @McpToolParam(description = "Ids de las conexiones", required = true) List<String> ids,
             @McpToolParam(description = "Nueva etiqueta", required = false) String label,
@@ -872,15 +932,23 @@ public class DiagramMcpTools {
             @McpToolParam(description = "Nuevas flechas", required = false) String arrow,
             @McpToolParam(description = "Nuevo color", required = false) String color,
             @McpToolParam(description = "Nuevo grosor", required = false) Double width,
+            @McpToolParam(description = "Relacion ER: { cardinality: 1:1 | 1:N | N:M, identifying? }; objeto vacio para quitarla, omitido para conservarla", required = false) Map<String, Object> relation,
             @McpToolParam(description = "Ruta de ids hasta el nivel que contiene las conexiones (vacia u omitida = raiz)", required = false) List<String> path,
             @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
             @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
             McpSchema.CallToolRequest request) {
         rejectUnknownFields(request, Set.of("ids", "label", "routing", "stroke", "animation", "arrow",
-                "color", "width", "path", "verbose"));
+                "color", "width", "relation", "path", "verbose"));
         guardedRun(expectedRevision, () -> svc().updateConnections(ORIGIN, path, ids, label, routing,
-                stroke, animation, arrow, color, width));
+                stroke, animation, arrow, color, width, DiagramJson.relation(mapper, relation)));
         return mutationResult(null, ids, null, verbose);
+    }
+
+    public Map<String, Object> updateConnections(List<String> ids, String label, String routing,
+            String stroke, String animation, String arrow, String color, Double width, List<String> path,
+            Boolean verbose, Long expectedRevision, McpSchema.CallToolRequest request) {
+        return updateConnections(ids, label, routing, stroke, animation, arrow, color, width, null, path,
+                verbose, expectedRevision, request);
     }
 
     @McpTool(name = "reconnect_connection", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Reapunta una conexion a otros nodos/lados. Los lados admiten top/right/bottom/left o 'auto'.")
@@ -1193,6 +1261,68 @@ public class DiagramMcpTools {
         return out;
     }
 
+    @McpTool(name = "import_schema", annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = false, openWorldHint = false), description = "Importa un esquema de base de datos desde DDL MySQL (sql) o DBML (dbml) y lo convierte en nodos tabla con columnas y conexiones con relacion ER. Crea un snapshot automatico, genera una sola revision y devuelve resumen compacto con el numero de tables y relations. Con path importa en un nivel interno.")
+    public Map<String, Object> importSchema(
+            @McpToolParam(description = "DDL MySQL: CREATE TABLE, PRIMARY KEY, UNIQUE, DEFAULT, REFERENCES y ALTER TABLE ADD CONSTRAINT FOREIGN KEY", required = false) String sql,
+            @McpToolParam(description = "DBML: Table nombre { ... } y Ref: a.col > b.col", required = false) String dbml,
+            @McpToolParam(description = "Ruta de ids hasta el nivel interno donde importar (vacia u omitida = raiz)", required = false) List<String> path,
+            @McpToolParam(description = "Devolver el diagrama completo ademas del resumen", required = false) Boolean verbose,
+            @McpToolParam(description = "Revision que el agente espera; si no coincide, la operacion falla con 409", required = false) Long expectedRevision,
+            McpSchema.CallToolRequest request) {
+        rejectUnknownFields(request, Set.of("sql", "dbml", "path", "verbose"));
+        boolean hasSql = sql != null && !sql.isBlank();
+        boolean hasDbml = dbml != null && !dbml.isBlank();
+        if (hasSql == hasDbml) {
+            throw new IllegalArgumentException("Indica sql o dbml (pero no ambos) para import_schema.");
+        }
+        SchemaParser.ParsedSchema parsed = hasSql ? SchemaParser.sql(sql) : SchemaParser.dbml(dbml);
+        guardedRun(expectedRevision, () -> {
+            svc().snapshotAuto(ORIGIN, "Antes de import_schema");
+            List<String> highlight = new ArrayList<>();
+            parsed.nodes().forEach(node -> highlight.add(node.id()));
+            parsed.connections().forEach(connection -> highlight.add(connection.id()));
+            if (path == null || path.isEmpty()) {
+                DiagramData current = svc().current();
+                DiagramData next = new DiagramData(current.name(), current.background(),
+                        current.gridSize(), parsed.nodes(), parsed.connections(), Map.of());
+                svc().replace(next, ORIGIN, highlight);
+            } else {
+                DiagramData level = svc().level(path);
+                DiagramData next = new DiagramData(level.name(), level.background(), level.gridSize(),
+                        parsed.nodes(), parsed.connections(), Map.of());
+                svc().replaceLevel(ORIGIN, path, next);
+            }
+        });
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("tables", parsed.nodes().size());
+        extra.put("relations", parsed.connections().size());
+        return mutationResult(null, null, extra, verbose);
+    }
+
+    @McpTool(name = "export_schema", annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false), description = "Exporta los esquemas de tabla y sus relaciones ER como texto SQL (DDL MySQL), DBML o diagrama Mermaid. Solo lectura; devuelve el texto en 'data'. Con path exporta solo ese nivel.")
+    public Map<String, Object> exportSchema(
+            @McpToolParam(description = "sql | dbml | mermaid (por defecto sql)", required = false) String format,
+            @McpToolParam(description = "Ruta de ids hasta el nivel que se exporta (vacia u omitida = raiz)", required = false) List<String> path,
+            McpSchema.CallToolRequest request) {
+        rejectUnknownFields(request, Set.of("format", "path"));
+        String fmt = format == null || format.isBlank() ? "sql" : format.trim().toLowerCase(Locale.ROOT);
+        if (!fmt.equals("sql") && !fmt.equals("dbml") && !fmt.equals("mermaid")) {
+            throw new IllegalArgumentException("Formato invalido: " + format + ". Usa sql, dbml o mermaid.");
+        }
+        DiagramData data = path == null || path.isEmpty() ? svc().current() : svc().level(path);
+        String text = switch (fmt) {
+            case "dbml" -> SchemaExporter.dbml(data);
+            case "mermaid" -> SchemaExporter.mermaid(data);
+            default -> SchemaExporter.sql(data);
+        };
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("format", fmt);
+        out.put("data", text);
+        out.put("revision", svc().revision());
+        return out;
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /** Valida el objeto 'size' de suggest_position (solo width y height). */
@@ -1344,6 +1474,7 @@ public class DiagramMcpTools {
             case "owner" -> out.put("owner", node.owner());
             case "tags" -> out.put("tags", node.tags());
             case "links" -> out.put("links", node.links());
+            case "table" -> out.put("table", node.table());
             default -> throw new IllegalArgumentException("Campo de nodo desconocido: " + field);
         }
     }

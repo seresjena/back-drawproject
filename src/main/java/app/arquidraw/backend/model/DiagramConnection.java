@@ -1,11 +1,9 @@
 package app.arquidraw.backend.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
-/**
- * Una conexion (linea) entre dos componentes.
- * Espejo de DiagramConnection en arquidraw.schema.json.
- */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record DiagramConnection(
         String id,
         PortRef from,
@@ -17,7 +15,8 @@ public record DiagramConnection(
         String arrow,
         String color,
         double width,
-        List<Point> waypoints) {
+        List<Point> waypoints,
+        Relation relation) {
 
     public static final String DEFAULT_ROUTING = "orthogonal";
     public static final String DEFAULT_STROKE = "solid";
@@ -26,10 +25,15 @@ public record DiagramConnection(
     public static final String DEFAULT_COLOR = "#7c8aa3";
     public static final double DEFAULT_WIDTH = 2;
 
-    /** Constructor sin puntos de paso (recorrido automatico). */
     public DiagramConnection(String id, PortRef from, PortRef to, String label, String routing,
             String stroke, String animation, String arrow, String color, double width) {
-        this(id, from, to, label, routing, stroke, animation, arrow, color, width, null);
+        this(id, from, to, label, routing, stroke, animation, arrow, color, width, null, null);
+    }
+
+    public DiagramConnection(String id, PortRef from, PortRef to, String label, String routing,
+            String stroke, String animation, String arrow, String color, double width,
+            List<Point> waypoints) {
+        this(id, from, to, label, routing, stroke, animation, arrow, color, width, waypoints, null);
     }
 
     public DiagramConnection {
@@ -41,6 +45,14 @@ public record DiagramConnection(
         color = (color == null || color.isBlank()) ? DEFAULT_COLOR : color;
         width = width <= 0 ? DEFAULT_WIDTH : width;
         waypoints = waypoints == null ? List.of() : List.copyOf(waypoints);
+        relation = relation == null || relation.isEmpty() ? null : relation;
+    }
+
+    public DiagramConnection withRelation(Relation newRelation) {
+        if (newRelation == null) {
+            return this;
+        }
+        return new DiagramConnection(id, from, to, label, routing, stroke, animation, arrow, color,
+                width, waypoints, newRelation);
     }
 }
-

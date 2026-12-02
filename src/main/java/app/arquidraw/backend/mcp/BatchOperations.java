@@ -6,6 +6,8 @@ import app.arquidraw.backend.model.DiagramNode;
 import app.arquidraw.backend.model.NodeLinks;
 import app.arquidraw.backend.model.NodeMetadata;
 import app.arquidraw.backend.model.Point;
+import app.arquidraw.backend.model.Relation;
+import app.arquidraw.backend.model.TableSchema;
 import app.arquidraw.backend.service.DiagramMerger;
 import app.arquidraw.backend.service.DiagramService;
 import java.util.ArrayList;
@@ -29,9 +31,10 @@ final class BatchOperations {
 
     private static final Set<String> NODE_PATCH_FIELDS = Set.of("label", "sublabel", "technology",
             "summary", "x", "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor",
-            "ports", "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path");
+            "ports", "docUrl", "doc", "status", "priority", "owner", "tags", "links", "table",
+            "path");
     private static final Set<String> CONNECTION_PATCH_FIELDS = Set.of("label", "routing", "stroke",
-            "animation", "arrow", "color", "width", "path");
+            "animation", "arrow", "color", "width", "relation", "path");
 
     private final DiagramService target;
     private final ObjectMapper mapper;
@@ -142,13 +145,13 @@ final class BatchOperations {
     private Outcome addNode(Map<String, Object> args) {
         allow("add_node", args, Set.of("id", "label", "sublabel", "technology", "summary", "preset",
                 "x", "y", "width", "height", "shape", "icon", "fill", "stroke", "textColor", "ports",
-                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "path"));
+                "docUrl", "doc", "status", "priority", "owner", "tags", "links", "table", "path"));
         DiagramNode node = target.addNode(ORIGIN, path(args), str(args, "id"), str(args, "label"),
                 str(args, "sublabel"), str(args, "technology"), str(args, "summary"),
                 str(args, "preset"), num(args, "x"), num(args, "y"), num(args, "width"),
                 num(args, "height"), str(args, "shape"), str(args, "icon"), str(args, "fill"),
                 str(args, "stroke"), str(args, "textColor"), strList(args, "ports"),
-                str(args, "docUrl"), str(args, "doc"), metadata(args));
+                str(args, "docUrl"), str(args, "doc"), metadata(args), table(args));
         return new Outcome("add_node", node.id(), List.of(node.id()), true);
     }
 
@@ -162,7 +165,7 @@ final class BatchOperations {
                 num(args, "x"), num(args, "y"), num(args, "width"), num(args, "height"),
                 str(args, "shape"), str(args, "icon"), str(args, "fill"), str(args, "stroke"),
                 str(args, "textColor"), strList(args, "ports"), str(args, "docUrl"),
-                str(args, "doc"), metadata(args));
+                str(args, "doc"), metadata(args), table(args));
         return new Outcome("update_node", node.id(), List.of(node.id()), false);
     }
 
@@ -176,7 +179,7 @@ final class BatchOperations {
                 num(args, "x"), num(args, "y"), num(args, "width"), num(args, "height"),
                 str(args, "shape"), str(args, "icon"), str(args, "fill"), str(args, "stroke"),
                 str(args, "textColor"), strList(args, "ports"), str(args, "docUrl"),
-                str(args, "doc"), metadata(args));
+                str(args, "doc"), metadata(args), table(args));
         List<String> touched = nodes.stream().map(DiagramNode::id).toList();
         return new Outcome("update_nodes", null, touched, false);
     }
@@ -246,12 +249,13 @@ final class BatchOperations {
 
     private Outcome addConnection(Map<String, Object> args) {
         allow("add_connection", args, Set.of("id", "from", "to", "fromSide", "toSide", "label",
-                "routing", "stroke", "animation", "arrow", "color", "width", "waypoints", "path"));
+                "routing", "stroke", "animation", "arrow", "color", "width", "waypoints",
+                "relation", "path"));
         DiagramConnection connection = target.addConnection(ORIGIN, path(args), str(args, "id"),
                 requireStr(args, "from"), requireStr(args, "to"), str(args, "fromSide"),
                 str(args, "toSide"), str(args, "label"), str(args, "routing"), str(args, "stroke"),
                 str(args, "animation"), str(args, "arrow"), str(args, "color"), num(args, "width"),
-                points(args));
+                points(args), relation(args));
         return new Outcome("add_connection", connection.id(), List.of(connection.id()), true);
     }
 
@@ -264,7 +268,7 @@ final class BatchOperations {
         DiagramConnection connection = target.updateConnection(ORIGIN, path(args), id,
                 str(args, "label"), str(args, "routing"), str(args, "stroke"),
                 str(args, "animation"), str(args, "arrow"), str(args, "color"), num(args, "width"),
-                points(args));
+                points(args), relation(args));
         return new Outcome("update_connection", connection.id(), List.of(connection.id()), false);
     }
 
@@ -275,7 +279,8 @@ final class BatchOperations {
         List<String> ids = requireList(args, "ids");
         List<DiagramConnection> connections = target.updateConnections(ORIGIN, path(args), ids,
                 str(args, "label"), str(args, "routing"), str(args, "stroke"),
-                str(args, "animation"), str(args, "arrow"), str(args, "color"), num(args, "width"));
+                str(args, "animation"), str(args, "arrow"), str(args, "color"), num(args, "width"),
+                relation(args));
         List<String> touched = connections.stream().map(DiagramConnection::id).toList();
         return new Outcome("update_connections", null, touched, false);
     }
@@ -537,6 +542,14 @@ final class BatchOperations {
             throw new IllegalArgumentException("'" + key + "' debe ser un entero.");
         }
         return value.intValue();
+    }
+
+    private TableSchema table(Map<String, Object> args) {
+        return DiagramJson.table(mapper, args.get("table"));
+    }
+
+    private Relation relation(Map<String, Object> args) {
+        return DiagramJson.relation(mapper, args.get("relation"));
     }
 
     private static NodeLinks links(Map<String, Object> args) {

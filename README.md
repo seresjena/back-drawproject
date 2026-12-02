@@ -75,10 +75,10 @@ WebSocket. Sin token, opera sobre la sala `DEFAULT` (monousuario).
 | Niveles internos | `list_levels`, `get_level`, `create_level`, `remove_level`, `replace_level` |
 | Respaldo | `snapshot`, `list_snapshots`, `restore`, `undo` |
 | Ver / señalar | `focus_nodes`, `suggest_position` |
-| Intercambio | `import_diagram`, `export_diagram`, `export_docs`, `export_image` |
+| Intercambio | `import_diagram`, `export_diagram`, `export_docs`, `export_image`, `import_schema`, `export_schema` |
 
 `auto_layout` ordena todo el diagrama en capas por niveles (clientes → servicios → datos) para
-reducir los cruces de líneas; equivale al botón **Organizar** del editor. Son **55** herramientas.
+reducir los cruces de líneas; equivale al botón **Organizar** del editor. Son **57** herramientas.
 Los niveles internos se direccionan con una `path` de ids de nodos. `get_level`/`replace_level` leen y
 reemplazan un nivel; `add_node`, `update_node(s)`, `remove_node(s)`, `get_node`, las conexiones y
 `focus_nodes` aceptan `path` para operar directamente dentro de un nivel. `create_level` genera
@@ -151,6 +151,18 @@ atravesar A/B). `export_docs({ format?: "md" | "zip", path? })` entrega las fich
 `light`/`dark`. Código: `DiagramRouter` y `DiagramExporter`. Tests:
 `DiagramMcpToolsPhase7Test` (8 casos).
 
+**Fase 8 (diagramas ER).** Un nodo **Base de datos** puede abrir su nivel interno y contener tablas
+(`shape: 'table'`, `table: { columns }`) con `name`, `type`, `pk`, `nullable`, `unique`, `default` y
+`references: { tableId, column }`. Las conexiones llevan
+`relation: { cardinality: '1:1' | '1:N' | 'N:M', identifying? }` y se dibujan con patas de gallo;
+`arrow` queda como fallback. Los tools de nodos y conexiones aceptan `table` y `relation`, y `batch`
+también. `import_schema({ sql?, dbml?, path?, expectedRevision? })` importa DDL MySQL o DBML con una
+sola revisión y snapshot automático; `export_schema({ format?: 'sql' | 'dbml' | 'mermaid', path? })`
+es de solo lectura. El inspector del editor permite editar columnas y cardinalidad, y la barra importa
+`.sql`/`.dbml`. `validate` detecta columnas duplicadas, doble PK y FKs huérfanas. Campos opcionales:
+sin subir `ARQUIDRAW_VERSION`. Código: `TableSchema`, `TableColumn`, `ColumnReference`, `Relation`,
+`SchemaParser` y `SchemaExporter`. Tests: `DiagramMcpToolsPhase8Test` (11 casos).
+
 Cada nodo puede llevar documentación híbrida: `docUrl` (enlace externo http/https) y `doc`
 (Markdown interno, máximo 100 KB). El agente la gestiona con `get_node_doc`, `set_node_doc`,
 `append_node_doc`, `set_node_doc_url` y `remove_node_doc`; para editar fichas de niveles internos
@@ -212,12 +224,14 @@ para que `get_meta` informe la región visible.
 ```
 src/main/java/app/arquidraw/backend/
   ArquiDrawBackendApplication.java      # arranque
-  model/        PortRef, DiagramNode, DiagramConnection, DiagramData, Bounds, Viewport, NodePreset(s)
+  model/        PortRef, DiagramNode, DiagramConnection, DiagramData, Bounds, Viewport, NodePreset(s),
+                TableSchema, TableColumn, ColumnReference, Relation
   service/      DiagramRepository, InMemoryDiagramRepository, DiagramService, DiagramMerger,
-                DiagramValidator, DiagramRouter, DiagramExporter, AutoLayout, DiagramChangedEvent
+                DiagramValidator, DiagramRouter, DiagramExporter, SchemaExporter, AutoLayout,
+                DiagramChangedEvent
   web/          WsClientMessage, WsServerMessage, DiagramWsHandler, WebSocketConfig, WebConfig,
                 DocController, NodeDocument
-  mcp/          DiagramMcpTools, BatchOperations, DiagramJson, ArquiDrawResources
+  mcp/          DiagramMcpTools, BatchOperations, DiagramJson, SchemaParser, ArquiDrawResources
 src/main/resources/
   application.properties                # puerto, MCP, log
   arquidraw.schema.json                 # contrato del formato de proyecto

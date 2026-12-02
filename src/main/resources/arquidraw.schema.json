@@ -98,6 +98,10 @@
           "uniqueItems": true
         },
         "links": { "$ref": "#/$defs/NodeLinks" },
+        "table": {
+          "$ref": "#/$defs/TableSchema",
+          "description": "Esquema de columnas. Presente en los nodos con shape 'table'."
+        },
         "docUrl": { "type": "string", "description": "URL externa de documentacion (http o https), por ejemplo api-gateway.md en un repositorio. Puede ser vacia." },
         "doc": { "type": "string", "maxLength": 100000, "description": "Documentacion completa en Markdown (titulos, tablas, codigo y diagramas Mermaid). Puede ser vacia." },
         "shape": { "$ref": "#/$defs/NodeShape" },
@@ -179,7 +183,88 @@
         "animation": { "$ref": "#/$defs/FlowAnimation" },
         "arrow": { "$ref": "#/$defs/ArrowMode" },
         "color": { "$ref": "#/$defs/Color", "description": "Color de la linea y de la flecha." },
-        "width": { "type": "number", "minimum": 1, "description": "Grosor de la linea en px." }
+        "width": { "type": "number", "minimum": 1, "description": "Grosor de la linea en px." },
+        "waypoints": {
+          "type": "array",
+          "maxItems": 1,
+          "description": "Punto de paso manual (0 o 1). Vacio = recorrido automatico.",
+          "items": { "$ref": "#/$defs/Point" }
+        },
+        "relation": {
+          "$ref": "#/$defs/ConnectionRelation",
+          "description": "Relacion entidad-relacion. Sustituye a 'arrow' en los extremos."
+        }
+      }
+    },
+
+    "Point": {
+      "title": "Point",
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+
+    "ConnectionRelation": {
+      "title": "ConnectionRelation",
+      "type": "object",
+      "description": "Relacion ER: cardinalidad y si la clave foranea es identificadora.",
+      "required": ["cardinality"],
+      "additionalProperties": false,
+      "properties": {
+        "cardinality": { "$ref": "#/$defs/RelationCardinality" },
+        "identifying": { "type": "boolean", "default": true }
+      }
+    },
+
+    "RelationCardinality": {
+      "title": "RelationCardinality",
+      "enum": ["1:1", "1:N", "N:M"],
+      "description": "Cardinalidad de la relacion entre dos tablas."
+    },
+
+    "TableSchema": {
+      "title": "TableSchema",
+      "type": "object",
+      "description": "Columnas de una tabla del diagrama entidad-relacion.",
+      "required": ["columns"],
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TableColumn" }
+        }
+      }
+    },
+
+    "TableColumn": {
+      "title": "TableColumn",
+      "type": "object",
+      "required": ["name", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "description": "Nombre de la columna." },
+        "type": { "type": "string", "description": "Tipo SQL (p. ej. bigint, varchar(255))." },
+        "pk": { "type": "boolean", "description": "Parte de la clave primaria." },
+        "nullable": { "type": "boolean", "description": "false = NOT NULL. Por defecto se asume true." },
+        "unique": { "type": "boolean", "description": "Restriccion UNIQUE." },
+        "default": { "type": "string", "description": "Valor por defecto." },
+        "references": { "$ref": "#/$defs/ColumnReference" }
+      }
+    },
+
+    "ColumnReference": {
+      "title": "ColumnReference",
+      "type": "object",
+      "description": "Clave foranea hacia una columna de otra tabla.",
+      "required": ["tableId", "column"],
+      "additionalProperties": false,
+      "properties": {
+        "tableId": { "type": "string", "description": "id o nombre de la tabla referenciada." },
+        "column": { "type": "string", "description": "Nombre de la columna referenciada." }
       }
     },
 
@@ -203,8 +288,8 @@
 
     "NodeShape": {
       "title": "NodeShape",
-      "enum": ["rectangle", "rounded", "pill", "circle", "diamond", "hexagon", "cylinder"],
-      "description": "Forma geometrica del componente."
+      "enum": ["rectangle", "rounded", "pill", "circle", "diamond", "hexagon", "cylinder", "table"],
+      "description": "Forma geometrica del componente. 'table' muestra cabecera y filas de columnas."
     },
 
     "LineRouting": {

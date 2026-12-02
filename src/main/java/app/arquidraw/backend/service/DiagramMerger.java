@@ -5,6 +5,7 @@ import app.arquidraw.backend.model.DiagramData;
 import app.arquidraw.backend.model.DiagramNode;
 import app.arquidraw.backend.model.DiagramPortal;
 import app.arquidraw.backend.model.NodePreset;
+import app.arquidraw.backend.model.TableSchema;
 import app.arquidraw.backend.model.NodePresets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -88,8 +89,10 @@ public final class DiagramMerger {
         String childLevelId = incoming.childLevelId().isBlank()
                 ? base.childLevelId() : incoming.childLevelId();
         DiagramPortal portal = incoming.portal() == null ? base.portal() : incoming.portal();
+        TableSchema table = incoming.table() == null ? base.table() : incoming.table();
         if (width == incoming.width() && height == incoming.height()
-                && childLevelId.equals(incoming.childLevelId()) && portal == incoming.portal()) {
+                && childLevelId.equals(incoming.childLevelId()) && portal == incoming.portal()
+                && table == incoming.table()) {
             return incoming;
         }
         return new DiagramNode(incoming.id(), incoming.x(), incoming.y(), width, height,
@@ -97,7 +100,7 @@ public final class DiagramMerger {
                 incoming.docUrl(), incoming.doc(), incoming.shape(), incoming.fill(),
                 incoming.stroke(), incoming.textColor(), incoming.icon(), incoming.ports(),
                 childLevelId, portal, incoming.status(), incoming.priority(), incoming.owner(),
-                incoming.tags(), incoming.links());
+                incoming.tags(), incoming.links(), table);
     }
 
     /** Un nodo nuevo sin tamano usa el preset por defecto para no quedar en 0x0. */
@@ -110,9 +113,9 @@ public final class DiagramMerger {
                 node.width() > 0 ? node.width() : preset.width(),
                 node.height() > 0 ? node.height() : preset.height(),
                 node.label(), node.sublabel(), node.technology(), node.summary(), node.docUrl(),
-                node.doc(), node.shape(), node.fill(), node.stroke(), node.textColor(),
-                node.icon(), node.ports(), node.childLevelId(), node.portal(), node.status(),
-                node.priority(), node.owner(), node.tags(), node.links());
+                 node.doc(), node.shape(), node.fill(), node.stroke(), node.textColor(),
+                 node.icon(), node.ports(), node.childLevelId(), node.portal(), node.status(),
+                 node.priority(), node.owner(), node.tags(), node.links(), node.table());
     }
 
     private static List<DiagramConnection> mergeConnections(List<DiagramConnection> current,
@@ -125,7 +128,8 @@ public final class DiagramMerger {
         List<DiagramConnection> result = new ArrayList<>(current.size() + incoming.size());
         for (DiagramConnection connection : current) {
             currentIds.add(connection.id());
-            result.add(replacements.getOrDefault(connection.id(), connection));
+            DiagramConnection replacement = replacements.get(connection.id());
+            result.add(replacement == null ? connection : mergeConnection(connection, replacement));
         }
         Set<String> added = new HashSet<>();
         for (DiagramConnection connection : incoming) {
@@ -134,6 +138,16 @@ public final class DiagramMerger {
             }
         }
         return List.copyOf(result);
+    }
+
+    private static DiagramConnection mergeConnection(DiagramConnection base,
+            DiagramConnection incoming) {
+        if (incoming.relation() != null || base.relation() == null) {
+            return incoming;
+        }
+        return new DiagramConnection(incoming.id(), incoming.from(), incoming.to(), incoming.label(),
+                incoming.routing(), incoming.stroke(), incoming.animation(), incoming.arrow(),
+                incoming.color(), incoming.width(), incoming.waypoints(), base.relation());
     }
 
     private static void collectIds(DiagramData level, List<String> out) {
